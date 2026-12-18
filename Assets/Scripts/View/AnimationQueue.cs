@@ -125,11 +125,13 @@ namespace Match3PvP.View
                         break;
 
                     case TurnChangedEvent turnChanged:
+                        _boardView.AudioView?.PlayTurnSwitchIfChanged(turnChanged.ActivePlayerIndex);
                         OnTurnChanged?.Invoke(turnChanged);
                         PlayNextEvent();
                         break;
 
                     case MatchEndedEvent matchEnded:
+                        _boardView.AudioView?.PlayMatchWin();
                         OnMatchEnded?.Invoke(matchEnded);
                         PlayNextEvent();
                         break;
@@ -148,6 +150,7 @@ namespace Match3PvP.View
 
         private void PlaySwap(SwapEvent e)
         {
+            _boardView.AudioView?.PlaySwap();
             TileView tileA = _boardView.GetTileViewAt(e.X1, e.Y1);
             TileView tileB = _boardView.GetTileViewAt(e.X2, e.Y2);
             if (tileA == null || tileB == null)
@@ -180,6 +183,7 @@ namespace Match3PvP.View
 
         private void PlaySpecialCombine(SpecialCombineEvent e)
         {
+            _boardView.AudioView?.PlaySwap();
             TileView swipedTile = _boardView.GetTileViewAt(e.FromX, e.FromY);
             TileView targetTile = _boardView.GetTileViewAt(e.ToX, e.ToY);
             if (swipedTile == null || targetTile == null)
@@ -206,6 +210,7 @@ namespace Match3PvP.View
 
         private void PlayInvalidSwap(InvalidSwapEvent e)
         {
+            _boardView.AudioView?.PlayInvalidSwap();
             TileView tileA = _boardView.GetTileViewAt(e.X1, e.Y1);
             TileView tileB = _boardView.GetTileViewAt(e.X2, e.Y2);
             if (tileA == null || tileB == null)
@@ -246,17 +251,20 @@ namespace Match3PvP.View
                 {
                     _activeSweepOrigins.Add((e.X, e.Y));
                     _boardView.EffectsView.PlayLineSweep(e.X, e.Y, e.Color, hasHorizontal, hasVertical);
+                    _boardView.AudioView?.PlayLineSweep();
                 }
 
                 if (hasBomb)
                 {
                     _activeSweepOrigins.Add((e.X, e.Y));
                     _boardView.EffectsView.PlayBombExplosion(e.X, e.Y, e.Color, isDoubleBomb);
+                    _boardView.AudioView?.PlayBombBlast(isDoubleBomb);
                 }
 
                 if (hasBolt)
                 {
                     _activeBoltTriggers.Add((e.X, e.Y, e.Color));
+                    _boardView.AudioView?.PlayBoltZap();
                 }
             }
 
@@ -277,6 +285,11 @@ namespace Match3PvP.View
 
             bool hasSweepOrigin = _activeSweepOrigins.Count > 0;
             bool hasBolt = _activeBoltTriggers.Count > 0;
+            if (!hasSweepOrigin && !hasBolt)
+            {
+                _boardView.AudioView?.PlayMatchClear(e.CascadeStep);
+            }
+
             Sequence seq = Sequence.Create();
             bool anyAnimated = false;
 
@@ -359,6 +372,7 @@ namespace Match3PvP.View
             if (!_extraMoveAnnouncedThisMove)
             {
                 _extraMoveAnnouncedThisMove = true;
+                _boardView.AudioView?.PlayExtraMove();
                 OnExtraMoveTriggered?.Invoke();
             }
 
@@ -420,7 +434,11 @@ namespace Match3PvP.View
                 return;
             }
 
-            _activeSequence = seq.OnComplete(this, q => q.PlayNextEvent());
+            _activeSequence = seq.OnComplete(this, q =>
+            {
+                q._boardView.AudioView?.PlayTileLand();
+                q.PlayNextEvent();
+            });
         }
 
         private void PlayReshuffle(BoardReshuffledEvent e)

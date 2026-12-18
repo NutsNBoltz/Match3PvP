@@ -45,6 +45,17 @@ namespace Match3PvP.Editor
         private const string TurnStickerP1AssetPath = "Assets/Art/Arenas/TimberCamp/TurnSticker_P1.png";
         private const string TurnStickerP2AssetPath = "Assets/Art/Arenas/TimberCamp/TurnSticker_P2.png";
 
+        private const string SfxSwapPath = "Assets/Audio/sfx_swap.wav";
+        private const string SfxInvalidSwapPath = "Assets/Audio/sfx_swap_invalid.wav";
+        private const string SfxMatchClearPath = "Assets/Audio/sfx_match_clear.wav";
+        private const string SfxTileLandPath = "Assets/Audio/sfx_tile_land.wav";
+        private const string SfxLineSweepPath = "Assets/Audio/sfx_line_sweep.wav";
+        private const string SfxBombBlastPath = "Assets/Audio/sfx_bomb_blast.wav";
+        private const string SfxBoltZapPath = "Assets/Audio/sfx_bolt_zap.wav";
+        private const string SfxExtraMovePath = "Assets/Audio/sfx_extra_move.wav";
+        private const string SfxTurnSwitchPath = "Assets/Audio/sfx_turn_switch.wav";
+        private const string SfxMatchWinPath = "Assets/Audio/sfx_match_win.wav";
+
         [MenuItem("Match3PvP/Setup Timber Camp 8x8 Board in Current Scene")]
         public static void SetupBoardInScene()
         {
@@ -177,9 +188,29 @@ namespace Match3PvP.Editor
             hudSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(hudView);
 
+            AudioView audioView = boardGo.GetComponent<AudioView>();
+            if (audioView == null)
+            {
+                audioView = boardGo.AddComponent<AudioView>();
+            }
+
+            var audioSerialized = new SerializedObject(audioView);
+            audioSerialized.FindProperty("_swapClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxSwapPath);
+            audioSerialized.FindProperty("_invalidSwapClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxInvalidSwapPath);
+            audioSerialized.FindProperty("_matchClearClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxMatchClearPath);
+            audioSerialized.FindProperty("_tileLandClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxTileLandPath);
+            audioSerialized.FindProperty("_lineSweepClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxLineSweepPath);
+            audioSerialized.FindProperty("_bombBlastClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxBombBlastPath);
+            audioSerialized.FindProperty("_boltZapClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxBoltZapPath);
+            audioSerialized.FindProperty("_extraMoveClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxExtraMovePath);
+            audioSerialized.FindProperty("_turnSwitchClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxTurnSwitchPath);
+            audioSerialized.FindProperty("_matchWinClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SfxMatchWinPath);
+            audioSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(audioView);
+
             Selection.activeGameObject = boardGo;
 
-            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame + AnimationQueue + InputHandler + MatchHudView wired cleanly. Press Play!");
+            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame + AnimationQueue + InputHandler + MatchHudView + AudioView wired cleanly. Press Play!");
         }
 
         private static void EnsureSpriteImport(string assetPath, float pixelsPerUnit, Vector4 border = default)

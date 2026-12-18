@@ -50,6 +50,7 @@ namespace Match3PvP.View
         private BoardState _boardState;
         private AnimationQueue _animationQueue;
         private EffectsView _effectsView;
+        private AudioView _audioView;
         private Transform _boardContentRoot;
         private Transform _cellsRoot;
         private Transform _tilesRoot;
@@ -59,6 +60,7 @@ namespace Match3PvP.View
         public BoardState BoardState => _boardState;
         public AnimationQueue AnimationQueue => _animationQueue;
         public EffectsView EffectsView => _effectsView;
+        public AudioView AudioView => _audioView;
         public float CellWorldSize => CellSize;
         public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
         public bool IsAnimating => _animationQueue != null && _animationQueue.IsAnimating;
@@ -87,6 +89,12 @@ namespace Match3PvP.View
                 _effectsView = gameObject.AddComponent<EffectsView>();
             }
             _effectsView.Initialize(this, _boardContentRoot, _solidSquareSprite, _shockwaveRingSprite, _blastDiscSprite);
+
+            _audioView = GetComponent<AudioView>();
+            if (_audioView == null)
+            {
+                _audioView = gameObject.AddComponent<AudioView>();
+            }
 
             // Let MobileViewportFrame own camera framing when present on the same root.
             if (GetComponent<MobileViewportFrame>() == null)
@@ -120,6 +128,14 @@ namespace Match3PvP.View
         {
             _boardState = boardState;
             ReleaseAllActiveTiles();
+            if (_audioView != null)
+            {
+                _audioView.ResetMatchAudioState();
+                if (_boardState != null)
+                {
+                    _audioView.PlayTurnSwitchIfChanged(_boardState.Turn.ActivePlayerIndex);
+                }
+            }
 
             if (!_showTokens)
             {

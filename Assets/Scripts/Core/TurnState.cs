@@ -80,6 +80,26 @@ namespace Match3PvP.Core
                 return refunded;
             }
 
+            AdvanceTurnOrEndMatch();
+            return false;
+        }
+
+        /// <summary>
+        /// Ends the active player's turn immediately when the 30s turn clock expires.
+        /// </summary>
+        public void ForceEndTurn()
+        {
+            if (IsMatchOver)
+            {
+                return;
+            }
+
+            MovesRemaining = 0;
+            AdvanceTurnOrEndMatch();
+        }
+
+        private void AdvanceTurnOrEndMatch()
+        {
             _turnsCompletedInRound++;
             if (_turnsCompletedInRound >= 2)
             {
@@ -89,7 +109,7 @@ namespace Match3PvP.Core
                     IsMatchOver = true;
                     MovesRemaining = 0;
                     WinnerPlayerIndex = P1Score > P2Score ? 0 : (P2Score > P1Score ? 1 : -1);
-                    return false;
+                    return;
                 }
 
                 CurrentRound++;
@@ -97,7 +117,6 @@ namespace Match3PvP.Core
 
             ActivePlayerIndex = ActivePlayerIndex == 0 ? 1 : 0;
             MovesRemaining = BoardConstants.MovesPerTurn;
-            return false;
         }
     }
 }

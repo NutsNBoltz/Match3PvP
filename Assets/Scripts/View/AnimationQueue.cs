@@ -31,6 +31,7 @@ namespace Match3PvP.View
         private bool _isAnimating;
 
         public bool IsAnimating => _isAnimating;
+        public event Action OnValidMoveStarted;
         public event Action<TurnChangedEvent> OnTurnChanged;
         public event Action<BonusMoveGrantedEvent> OnBonusMoveGranted;
         public event Action<MatchEndedEvent> OnMatchEnded;
@@ -80,10 +81,12 @@ namespace Match3PvP.View
                 switch (current)
                 {
                     case SwapEvent swap:
+                        OnValidMoveStarted?.Invoke();
                         PlaySwap(swap);
                         break;
 
                     case SpecialCombineEvent combine:
+                        OnValidMoveStarted?.Invoke();
                         PlaySpecialCombine(combine);
                         break;
 

@@ -212,6 +212,35 @@ namespace Match3PvP.Core
             return events;
         }
 
+        /// <summary>
+        /// Forces the current turn to end when the 30s turn timer expires, emitting TurnChangedEvent
+        /// (and MatchEndedEvent if this was the final turn of the final round).
+        /// </summary>
+        public List<BoardEvent> ForceTimeoutTurn()
+        {
+            var events = new List<BoardEvent>(2);
+            if (Turn.IsMatchOver)
+            {
+                return events;
+            }
+
+            Turn.ForceEndTurn();
+            events.Add(new TurnChangedEvent(
+                Turn.ActivePlayerIndex,
+                Turn.MovesRemaining,
+                Turn.P1Score,
+                Turn.P2Score,
+                Turn.CurrentRound,
+                Turn.TotalRounds));
+
+            if (Turn.IsMatchOver)
+            {
+                events.Add(new MatchEndedEvent(Turn.WinnerPlayerIndex, Turn.P1Score, Turn.P2Score));
+            }
+
+            return events;
+        }
+
         public uint ComputeBoardHash()
         {
             const uint fnvOffsetBasis = 2166136261u;

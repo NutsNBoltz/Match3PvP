@@ -144,6 +144,27 @@ namespace Match3PvP.View
         }
 
         /// <summary>
+        /// Forces the current turn to end when the 30s turn clock expires.
+        /// Ignored while an animation sequence is running so players are never timed out mid-cascade.
+        /// </summary>
+        public bool TriggerTurnTimeout()
+        {
+            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
+            {
+                return false;
+            }
+
+            List<BoardEvent> events = _boardState.ForceTimeoutTurn();
+            if (events.Count == 0)
+            {
+                return false;
+            }
+
+            _animationQueue.PlayEvents(events);
+            return true;
+        }
+
+        /// <summary>
         /// Submits a player swap to Core/ and plays the resulting BoardEvent list via AnimationQueue.
         /// Ignored while an animation sequence is already running or after the match has ended.
         /// </summary>

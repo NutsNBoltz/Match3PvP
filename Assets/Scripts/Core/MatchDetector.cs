@@ -21,12 +21,14 @@ namespace Match3PvP.Core
     {
         public TokenColor Color { get; }
         public MatchShape Shape { get; }
+        public bool IsHorizontalLine { get; }
         public IReadOnlyList<(int x, int y)> Cells { get; }
 
-        public MatchGroup(TokenColor color, MatchShape shape, IReadOnlyList<(int x, int y)> cells)
+        public MatchGroup(TokenColor color, MatchShape shape, bool isHorizontalLine, IReadOnlyList<(int x, int y)> cells)
         {
             Color = color;
             Shape = shape;
+            IsHorizontalLine = isHorizontalLine;
             Cells = cells;
         }
     }
@@ -194,7 +196,7 @@ namespace Match3PvP.Core
                     cells.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
 
                     MatchShape shape = ClassifyShape(cells.Count, hasHorizontal, hasVertical);
-                    groups.Add(new MatchGroup(color, shape, cells));
+                    groups.Add(new MatchGroup(color, shape, hasHorizontal && !hasVertical, cells));
                 }
             }
 

@@ -6,10 +6,14 @@ namespace Match3PvP.Core
     /// <summary>
     /// Headless, deterministic 8x8 shared board state owned strictly by Core/.
     /// Coordinates follow (0, 0) = bottom-left, x in [0, 7], y in [0, 7].
+    /// Supports 3/4/5/L/T matches, special piece forging (Row/Col, Bomb, Bolt),
+    /// adjacent special+special stacked combos, deterministic chain reactions, and 3-round duels.
     /// </summary>
     public sealed class BoardState
     {
         private const int MaxCascadeSteps = 32;
+        private const int SingleBoltClearCount = 12;
+        private const int DoubleBoltClearCount = 24;
 
         private readonly TileData[,] _grid = new TileData[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
         private readonly Random _rng;
@@ -29,7 +33,7 @@ namespace Match3PvP.Core
         }
 
         /// <summary>
-        /// Test-only / deterministic setup constructor for injecting a fixed 8x8 color layout.
+        /// Deterministic setup constructor for injecting a fixed 8x8 color layout in tests.
         /// </summary>
         public BoardState(int seed, TokenColor[,] initialColors, bool isPvP = true, int startingPlayerIndex = 0)
         {
@@ -49,23 +53,31 @@ namespace Match3PvP.Core
             {
                 for (int y = 0; y < BoardConstants.BoardHeight; y++)
                 {
-                    _grid[x, y] = new TileData(_nextTileId++, initialColors[x, y]);
+                    _grid[x, y] = new TileData(_nextTileId++, initialColors[x, y], SpecialType.None);
                 }
             }
         }
 
         /// <summary>
-        /// Returns true when (x, y) is inside the 8x8 board bounds.
+        /// Deterministic test helper to place a specific color + special piece at (x, y).
         /// </summary>
+        public void SetTileForTesting(int x, int y, TokenColor color, SpecialType special)
+        {
+            if (!IsInBounds(x, y))
+            {
+                throw new ArgumentOutOfRangeException($"Cell ({x}, {y}) is outside board bounds.");
+            }
+
+            int existingId = _grid[x, y].TileId != 0 ? _grid[x, y].TileId : _nextTileId++;
+            _grid[x, y] = new TileData(existingId, color, special);
+        }
+
         public static bool IsInBounds(int x, int y)
         {
             return x >= 0 && x < BoardConstants.BoardWidth
                 && y >= 0 && y < BoardConstants.BoardHeight;
         }
 
-        /// <summary>
-        /// Read-only cell accessor for View/ snapshots and headless tests.
-        /// </summary>
         public TileData GetTile(int x, int y)
         {
             if (!IsInBounds(x, y))
@@ -76,9 +88,6 @@ namespace Match3PvP.Core
             return _grid[x, y];
         }
 
-        /// <summary>
-        /// Returns a detached copy of the current 8x8 grid for read-only View/ projection.
-        /// </summary>
         public TileData[,] CreateSnapshot()
         {
             var snapshot = new TileData[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
@@ -93,9 +102,6 @@ namespace Match3PvP.Core
             return snapshot;
         }
 
-        /// <summary>
-        /// Returns true if any horizontal or vertical 3-in-a-row currently exists.
-        /// </summary>
         public bool HasAnyMatch()
         {
             for (int x = 0; x < BoardConstants.BoardWidth; x++)
@@ -124,7 +130,7 @@ namespace Match3PvP.Core
         }
 
         /// <summary>
-        /// Returns true if at least one adjacent swap produces a 3-in-a-row match.
+        /// Returns true if any adjacent swap creates a 3-in-a-row color match OR combines two specials.
         /// </summary>
         public bool HasAnyLegalSwap()
         {
@@ -132,12 +138,12 @@ namespace Match3PvP.Core
             {
                 for (int y = 0; y < BoardConstants.BoardHeight; y++)
                 {
-                    if (x + 1 < BoardConstants.BoardWidth && WouldSwapCreateMatch(x, y, x + 1, y))
+                    if (x + 1 < BoardConstants.BoardWidth && IsSwapLegal(x, y, x + 1, y))
                     {
                         return true;
                     }
 
-                    if (y + 1 < BoardConstants.BoardHeight && WouldSwapCreateMatch(x, y, x, y + 1))
+                    if (y + 1 < BoardConstants.BoardHeight && IsSwapLegal(x, y, x, y + 1))
                     {
                         return true;
                     }
@@ -148,12 +154,12 @@ namespace Match3PvP.Core
         }
 
         /// <summary>
-        /// Attempts an adjacent swap and resolves the full cascade synchronously into an ordered BoardEvent list.
-        /// Out-of-bounds or non-adjacent coordinates return an empty list without mutating state.
+        /// Attempts an adjacent swap and resolves special combos, match forging, chain reactions,
+        /// gravity, refills, deadlock reshuffles, and turn transitions synchronously.
         /// </summary>
         public List<BoardEvent> TrySwap(int x1, int y1, int x2, int y2)
         {
-            var events = new List<BoardEvent>(8);
+            var events = new List<BoardEvent>(12);
 
             if (Turn.IsMatchOver)
             {
@@ -171,8 +177,24 @@ namespace Match3PvP.Core
                 return events;
             }
 
-            // Perform tentative swap.
+            SpecialType specialA = _grid[x1, y1].Special;
+            SpecialType specialB = _grid[x2, y2].Special;
+            bool isSpecialCombo = specialA != SpecialType.None && specialB != SpecialType.None;
+
             SwapCells(x1, y1, x2, y2);
+
+            if (isSpecialCombo)
+            {
+                events.Add(new SpecialCombineEvent(x1, y1, x2, y2));
+                ResolveSpecialComboStep(x1, y1, x2, y2, specialA, specialB, events);
+
+                bool forgedInCascade = false;
+                // Continue normal cascade loop after the combo drop settles.
+                List<MatchGroup> postComboMatches = MatchDetector.FindMatchGroups(_grid);
+                ResolveCascadeLoop(postComboMatches, startingCascadeStep: 1, swapX1: -1, swapY1: -1, swapX2: -1, swapY2: -1, ref forgedInCascade, events);
+                FinalizeValidMove(events, forgedInCascade);
+                return events;
+            }
 
             List<MatchGroup> matchGroups = MatchDetector.FindMatchGroups(_grid);
             if (matchGroups.Count == 0)
@@ -184,70 +206,12 @@ namespace Match3PvP.Core
             }
 
             events.Add(new SwapEvent(x1, y1, x2, y2));
-
-            int cascadeStep = 0;
-            while (matchGroups.Count > 0 && cascadeStep < MaxCascadeSteps)
-            {
-                cascadeStep++;
-
-                List<(int x, int y)> clearedCells = MatchDetector.CollectDeduplicatedCells(matchGroups);
-                int pointsEarned = clearedCells.Count * BoardConstants.BasePointsPerTile;
-                Turn.AddScore(pointsEarned);
-
-                for (int i = 0; i < clearedCells.Count; i++)
-                {
-                    (int cx, int cy) = clearedCells[i];
-                    _grid[cx, cy] = default; // TileId == 0 marks empty cell
-                }
-
-                events.Add(new ClearEvent(cascadeStep, pointsEarned, clearedCells));
-
-                List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)> dropMoves =
-                    CollapseAndRefill();
-                events.Add(new GravityDropEvent(cascadeStep, dropMoves));
-
-                matchGroups = MatchDetector.FindMatchGroups(_grid);
-            }
-
-            // Deadlock guard: ensure at least one legal swap exists before ending the move.
-            if (!HasAnyLegalSwap())
-            {
-                ReshuffleDeterministic();
-                var reshuffledTiles = new List<(int x, int y, int tileId, TokenColor color)>(
-                    BoardConstants.BoardWidth * BoardConstants.BoardHeight);
-
-                for (int x = 0; x < BoardConstants.BoardWidth; x++)
-                {
-                    for (int y = 0; y < BoardConstants.BoardHeight; y++)
-                    {
-                        TileData tile = _grid[x, y];
-                        reshuffledTiles.Add((x, y, tile.TileId, tile.Color));
-                    }
-                }
-
-                events.Add(new BoardReshuffledEvent(reshuffledTiles));
-            }
-
-            Turn.ConsumeMove();
-            events.Add(new TurnChangedEvent(
-                Turn.ActivePlayerIndex,
-                Turn.MovesRemaining,
-                Turn.P1Score,
-                Turn.P2Score,
-                Turn.CurrentRound,
-                Turn.TotalRounds));
-
-            if (Turn.IsMatchOver)
-            {
-                events.Add(new MatchEndedEvent(Turn.WinnerPlayerIndex, Turn.P1Score, Turn.P2Score));
-            }
-
+            bool forgedAnySpecial = false;
+            ResolveCascadeLoop(matchGroups, startingCascadeStep: 0, swapX1: x1, swapY1: y1, swapX2: x2, swapY2: y2, ref forgedAnySpecial, events);
+            FinalizeValidMove(events, forgedAnySpecial);
             return events;
         }
 
-        /// <summary>
-        /// Computes a deterministic 32-bit FNV-1a hash of the current grid and turn state for sync checks.
-        /// </summary>
         public uint ComputeBoardHash()
         {
             const uint fnvOffsetBasis = 2166136261u;
@@ -262,6 +226,8 @@ namespace Match3PvP.Core
                     hash ^= (uint)tile.TileId;
                     hash *= fnvPrime;
                     hash ^= (uint)tile.Color;
+                    hash *= fnvPrime;
+                    hash ^= (uint)tile.Special;
                     hash *= fnvPrime;
                 }
             }
@@ -282,6 +248,408 @@ namespace Match3PvP.Core
             return hash;
         }
 
+        private void ResolveSpecialComboStep(
+            int x1,
+            int y1,
+            int x2,
+            int y2,
+            SpecialType a,
+            SpecialType b,
+            List<BoardEvent> events)
+        {
+            const int cascadeStep = 1;
+            var clearMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+            var detonatedMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+            var chainQueue = new Queue<(int x, int y, SpecialType special)>(16);
+
+            // Both combined specials are consumed and marked detonated so they do not double-fire.
+            clearMask[x1, y1] = true;
+            clearMask[x2, y2] = true;
+            detonatedMask[x1, y1] = true;
+            detonatedMask[x2, y2] = true;
+
+            // Anchor combined effect at the swap destination (x2, y2).
+            ApplyComboPattern(x2, y2, a, b, clearMask, detonatedMask, chainQueue);
+            ProcessSpecialChainQueue(clearMask, detonatedMask, chainQueue);
+
+            EmitClearAndGravityStep(cascadeStep, clearMask, forgedList: null, events);
+        }
+
+        private void ApplyComboPattern(
+            int cx,
+            int cy,
+            SpecialType a,
+            SpecialType b,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            // Normalize order so checks are symmetric.
+            if ((int)a > (int)b)
+            {
+                SpecialType tmp = a;
+                a = b;
+                b = tmp;
+            }
+
+            // 1. Row + Row -> only 1 row (cy)
+            if (a == SpecialType.LineHorizontal && b == SpecialType.LineHorizontal)
+            {
+                MarkRow(cy, clearMask, detonatedMask, chainQueue);
+                return;
+            }
+
+            // 2. Col + Col -> only 1 column (cx)
+            if (a == SpecialType.LineVertical && b == SpecialType.LineVertical)
+            {
+                MarkColumn(cx, clearMask, detonatedMask, chainQueue);
+                return;
+            }
+
+            // 3. Row + Col -> both row (cy) AND column (cx)
+            if (a == SpecialType.LineHorizontal && b == SpecialType.LineVertical)
+            {
+                MarkRow(cy, clearMask, detonatedMask, chainQueue);
+                MarkColumn(cx, clearMask, detonatedMask, chainQueue);
+                return;
+            }
+
+            // 4. Bomb + Bomb -> 4x4 blast
+            if (a == SpecialType.Bomb && b == SpecialType.Bomb)
+            {
+                MarkArea4x4(cx, cy, clearMask, detonatedMask, chainQueue);
+                return;
+            }
+
+            // 5. Bolt + Bolt -> 24 randomized pieces
+            if (a == SpecialType.Bolt && b == SpecialType.Bolt)
+            {
+                MarkRandomBoltTargets(DoubleBoltClearCount, clearMask, detonatedMask, chainQueue);
+                return;
+            }
+
+            // 6. Mixed combos stack both effects cleanly:
+            ApplySingleSpecialEffect(cx, cy, a, clearMask, detonatedMask, chainQueue);
+            ApplySingleSpecialEffect(cx, cy, b, clearMask, detonatedMask, chainQueue);
+        }
+
+        private void ResolveCascadeLoop(
+            List<MatchGroup> matchGroups,
+            int startingCascadeStep,
+            int swapX1,
+            int swapY1,
+            int swapX2,
+            int swapY2,
+            ref bool forgedAnySpecial,
+            List<BoardEvent> events)
+        {
+            int cascadeStep = startingCascadeStep;
+            while (matchGroups.Count > 0 && cascadeStep < MaxCascadeSteps)
+            {
+                cascadeStep++;
+                bool isInitialSwapStep = cascadeStep == 1 && swapX1 >= 0;
+
+                var clearMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+                var detonatedMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+                var chainQueue = new Queue<(int x, int y, SpecialType special)>(16);
+                var forgedList = new List<(int x, int y, TokenColor color, SpecialType special)>(4);
+
+                for (int i = 0; i < matchGroups.Count; i++)
+                {
+                    MatchGroup group = matchGroups[i];
+                    IReadOnlyList<(int x, int y)> cells = group.Cells;
+
+                    for (int j = 0; j < cells.Count; j++)
+                    {
+                        (int cx, int cy) = cells[j];
+                        MarkCellAndEnqueueSpecial(cx, cy, clearMask, detonatedMask, chainQueue);
+                    }
+
+                    SpecialType forgedType = DetermineForgedSpecial(group);
+                    if (forgedType != SpecialType.None)
+                    {
+                        forgedAnySpecial = true;
+                        (int sx, int sy) = ChooseForgeSpawnCell(group, isInitialSwapStep, swapX1, swapY1, swapX2, swapY2);
+                        forgedList.Add((sx, sy, group.Color, forgedType));
+                    }
+                }
+
+                // Detonate any matched specials + chain reactions (cycle-safe via detonatedMask).
+                ProcessSpecialChainQueue(clearMask, detonatedMask, chainQueue);
+
+                EmitClearAndGravityStep(cascadeStep, clearMask, forgedList, events);
+                matchGroups = MatchDetector.FindMatchGroups(_grid);
+            }
+        }
+
+        private void EmitClearAndGravityStep(
+            int cascadeStep,
+            bool[,] clearMask,
+            List<(int x, int y, TokenColor color, SpecialType special)> forgedList,
+            List<BoardEvent> events)
+        {
+            var clearedCells = new List<(int x, int y)>(24);
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                {
+                    if (clearMask[x, y] && _grid[x, y].TileId != 0)
+                    {
+                        clearedCells.Add((x, y));
+                        _grid[x, y] = default;
+                    }
+                }
+            }
+
+            int pointsEarned = clearedCells.Count * BoardConstants.BasePointsPerTile;
+            Turn.AddScore(pointsEarned);
+            events.Add(new ClearEvent(cascadeStep, pointsEarned, clearedCells));
+
+            // Spawn any forged specials at their origin cells BEFORE gravity runs so they drop naturally.
+            if (forgedList != null)
+            {
+                for (int i = 0; i < forgedList.Count; i++)
+                {
+                    (int fx, int fy, TokenColor color, SpecialType special) = forgedList[i];
+                    var forgedTile = new TileData(_nextTileId++, color, special);
+                    _grid[fx, fy] = forgedTile;
+                    events.Add(new SpecialForgedEvent(cascadeStep, fx, fy, forgedTile.TileId, color, special));
+                }
+            }
+
+            List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color, SpecialType special)> dropMoves =
+                CollapseAndRefill();
+            events.Add(new GravityDropEvent(cascadeStep, dropMoves));
+        }
+
+        private void FinalizeValidMove(List<BoardEvent> events, bool forgedAnySpecial)
+        {
+            if (!HasAnyLegalSwap())
+            {
+                ReshuffleDeterministic();
+                var reshuffledTiles = new List<(int x, int y, int tileId, TokenColor color, SpecialType special)>(
+                    BoardConstants.BoardWidth * BoardConstants.BoardHeight);
+
+                for (int x = 0; x < BoardConstants.BoardWidth; x++)
+                {
+                    for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                    {
+                        TileData tile = _grid[x, y];
+                        reshuffledTiles.Add((x, y, tile.TileId, tile.Color, tile.Special));
+                    }
+                }
+
+                events.Add(new BoardReshuffledEvent(reshuffledTiles));
+            }
+
+            bool bonusGranted = Turn.ConsumeMove(grantBonusMove: forgedAnySpecial);
+            if (bonusGranted)
+            {
+                events.Add(new BonusMoveGrantedEvent(Turn.ActivePlayerIndex, Turn.MovesRemaining));
+            }
+
+            events.Add(new TurnChangedEvent(
+                Turn.ActivePlayerIndex,
+                Turn.MovesRemaining,
+                Turn.P1Score,
+                Turn.P2Score,
+                Turn.CurrentRound,
+                Turn.TotalRounds));
+
+            if (Turn.IsMatchOver)
+            {
+                events.Add(new MatchEndedEvent(Turn.WinnerPlayerIndex, Turn.P1Score, Turn.P2Score));
+            }
+        }
+
+        private void ProcessSpecialChainQueue(
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            while (chainQueue.Count > 0)
+            {
+                (int sx, int sy, SpecialType special) = chainQueue.Dequeue();
+                ApplySingleSpecialEffect(sx, sy, special, clearMask, detonatedMask, chainQueue);
+            }
+        }
+
+        private void ApplySingleSpecialEffect(
+            int cx,
+            int cy,
+            SpecialType special,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            switch (special)
+            {
+                case SpecialType.LineHorizontal:
+                    MarkRow(cy, clearMask, detonatedMask, chainQueue);
+                    break;
+                case SpecialType.LineVertical:
+                    MarkColumn(cx, clearMask, detonatedMask, chainQueue);
+                    break;
+                case SpecialType.Bomb:
+                    MarkArea3x3(cx, cy, clearMask, detonatedMask, chainQueue);
+                    break;
+                case SpecialType.Bolt:
+                    MarkRandomBoltTargets(SingleBoltClearCount, clearMask, detonatedMask, chainQueue);
+                    break;
+            }
+        }
+
+        private void MarkCellAndEnqueueSpecial(
+            int x,
+            int y,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            if (!IsInBounds(x, y) || _grid[x, y].TileId == 0)
+            {
+                return;
+            }
+
+            clearMask[x, y] = true;
+
+            SpecialType special = _grid[x, y].Special;
+            if (special != SpecialType.None && !detonatedMask[x, y])
+            {
+                detonatedMask[x, y] = true;
+                chainQueue.Enqueue((x, y, special));
+            }
+        }
+
+        private void MarkRow(
+            int y,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                MarkCellAndEnqueueSpecial(x, y, clearMask, detonatedMask, chainQueue);
+            }
+        }
+
+        private void MarkColumn(
+            int x,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            for (int y = 0; y < BoardConstants.BoardHeight; y++)
+            {
+                MarkCellAndEnqueueSpecial(x, y, clearMask, detonatedMask, chainQueue);
+            }
+        }
+
+        private void MarkArea3x3(
+            int cx,
+            int cy,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            for (int x = cx - 1; x <= cx + 1; x++)
+            {
+                for (int y = cy - 1; y <= cy + 1; y++)
+                {
+                    MarkCellAndEnqueueSpecial(x, y, clearMask, detonatedMask, chainQueue);
+                }
+            }
+        }
+
+        private void MarkArea4x4(
+            int cx,
+            int cy,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            // Keep a full 4x4 window inside the 8x8 board even when triggered near an edge.
+            int startX = Math.Max(0, Math.Min(BoardConstants.BoardWidth - 4, cx - 1));
+            int startY = Math.Max(0, Math.Min(BoardConstants.BoardHeight - 4, cy - 1));
+
+            for (int x = startX; x < startX + 4; x++)
+            {
+                for (int y = startY; y < startY + 4; y++)
+                {
+                    MarkCellAndEnqueueSpecial(x, y, clearMask, detonatedMask, chainQueue);
+                }
+            }
+        }
+
+        private void MarkRandomBoltTargets(
+            int count,
+            bool[,] clearMask,
+            bool[,] detonatedMask,
+            Queue<(int x, int y, SpecialType special)> chainQueue)
+        {
+            // Collect remaining uncleared candidates in canonical (x = 0..7, y = 0..7) order.
+            var candidates = new List<(int x, int y)>(64);
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                {
+                    if (_grid[x, y].TileId != 0 && !clearMask[x, y])
+                    {
+                        candidates.Add((x, y));
+                    }
+                }
+            }
+
+            int picks = Math.Min(count, candidates.Count);
+            for (int i = 0; i < picks; i++)
+            {
+                int j = _rng.Next(i, candidates.Count);
+                (int tx, int ty) = candidates[j];
+                candidates[j] = candidates[i];
+                MarkCellAndEnqueueSpecial(tx, ty, clearMask, detonatedMask, chainQueue);
+            }
+        }
+
+        private static SpecialType DetermineForgedSpecial(MatchGroup group)
+        {
+            switch (group.Shape)
+            {
+                case MatchShape.Line4:
+                    return group.IsHorizontalLine ? SpecialType.LineHorizontal : SpecialType.LineVertical;
+                case MatchShape.LOrTShape:
+                    return SpecialType.Bomb;
+                case MatchShape.Line5Plus:
+                    return SpecialType.Bolt;
+                default:
+                    return SpecialType.None;
+            }
+        }
+
+        private static (int x, int y) ChooseForgeSpawnCell(
+            MatchGroup group,
+            bool isInitialSwapStep,
+            int swapX1,
+            int swapY1,
+            int swapX2,
+            int swapY2)
+        {
+            IReadOnlyList<(int x, int y)> cells = group.Cells;
+            if (isInitialSwapStep)
+            {
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    if (cells[i].x == swapX2 && cells[i].y == swapY2) return (swapX2, swapY2);
+                }
+
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    if (cells[i].x == swapX1 && cells[i].y == swapY1) return (swapX1, swapY1);
+                }
+            }
+
+            return cells[0];
+        }
+
         private void SwapCells(int x1, int y1, int x2, int y2)
         {
             TileData temp = _grid[x1, y1];
@@ -289,16 +657,14 @@ namespace Match3PvP.Core
             _grid[x2, y2] = temp;
         }
 
-        private List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)> CollapseAndRefill()
+        private List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color, SpecialType special)> CollapseAndRefill()
         {
-            var moves = new List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)>(24);
+            var moves = new List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color, SpecialType special)>(24);
 
-            // Strict canonical traversal: columns x = 0..7, rows y = 0..7.
             for (int x = 0; x < BoardConstants.BoardWidth; x++)
             {
                 int writeY = 0;
 
-                // 1. Drop surviving tiles downward preserving their TileId.
                 for (int readY = 0; readY < BoardConstants.BoardHeight; readY++)
                 {
                     TileData tile = _grid[x, readY];
@@ -311,23 +677,22 @@ namespace Match3PvP.Core
                     {
                         _grid[x, writeY] = tile;
                         _grid[x, readY] = default;
-                        moves.Add((x, readY, x, writeY, tile.TileId, tile.Color));
+                        moves.Add((x, readY, x, writeY, tile.TileId, tile.Color, tile.Special));
                     }
 
                     writeY++;
                 }
 
-                // 2. Refill empty top slots from above the board (fromY = BoardHeight + spawnIndex).
                 int spawnIndex = 0;
                 for (int fillY = writeY; fillY < BoardConstants.BoardHeight; fillY++)
                 {
                     TokenColor color = NextUniformColor();
-                    var spawned = new TileData(_nextTileId++, color);
+                    var spawned = new TileData(_nextTileId++, color, SpecialType.None);
                     _grid[x, fillY] = spawned;
 
                     int fromY = BoardConstants.BoardHeight + spawnIndex;
                     spawnIndex++;
-                    moves.Add((x, fromY, x, fillY, spawned.TileId, spawned.Color));
+                    moves.Add((x, fromY, x, fillY, spawned.TileId, spawned.Color, SpecialType.None));
                 }
             }
 
@@ -336,7 +701,6 @@ namespace Match3PvP.Core
 
         private TokenColor NextUniformColor()
         {
-            // PvP fairness wall: strictly uniform across all 6 base colors.
             return (TokenColor)_rng.Next(BoardConstants.ColorCount);
         }
 
@@ -358,41 +722,35 @@ namespace Match3PvP.Core
                 }
             }
 
-            // Deterministic constructive fallback guarantees at least one legal swap
-            // without introducing an immediate 3-in-a-row:
-            // (0,0)=A, (1,0)=A, (2,0)=B, (2,1)=A -> swapping (2,0) and (2,1) makes a horizontal 3-match.
             TokenColor colorA = _grid[0, 0].Color;
             TokenColor colorB = (TokenColor)(((int)colorA + 1) % BoardConstants.ColorCount);
             TokenColor colorC = (TokenColor)(((int)colorA + 2) % BoardConstants.ColorCount);
 
-            _grid[0, 0] = new TileData(_grid[0, 0].TileId, colorA);
-            _grid[1, 0] = new TileData(_grid[1, 0].TileId, colorA);
-            _grid[2, 0] = new TileData(_grid[2, 0].TileId, colorB);
-            _grid[2, 1] = new TileData(_grid[2, 1].TileId, colorA);
+            _grid[0, 0] = new TileData(_grid[0, 0].TileId, colorA, SpecialType.None);
+            _grid[1, 0] = new TileData(_grid[1, 0].TileId, colorA, SpecialType.None);
+            _grid[2, 0] = new TileData(_grid[2, 0].TileId, colorB, SpecialType.None);
+            _grid[2, 1] = new TileData(_grid[2, 1].TileId, colorA, SpecialType.None);
 
-            // Prevent accidental matches with neighbors of the fallback cells.
-            _grid[3, 0] = new TileData(_grid[3, 0].TileId, colorC);
-            _grid[0, 1] = new TileData(_grid[0, 1].TileId, colorC);
-            _grid[1, 1] = new TileData(_grid[1, 1].TileId, colorB);
-            _grid[2, 2] = new TileData(_grid[2, 2].TileId, colorC);
+            _grid[3, 0] = new TileData(_grid[3, 0].TileId, colorC, SpecialType.None);
+            _grid[0, 1] = new TileData(_grid[0, 1].TileId, colorC, SpecialType.None);
+            _grid[1, 1] = new TileData(_grid[1, 1].TileId, colorB, SpecialType.None);
+            _grid[2, 2] = new TileData(_grid[2, 2].TileId, colorC, SpecialType.None);
         }
 
         private void FillWithoutInitialMatches()
         {
-            // Canonical traversal order (x = 0..7, y = 0..7) for cross-platform RNG parity.
             for (int x = 0; x < BoardConstants.BoardWidth; x++)
             {
                 for (int y = 0; y < BoardConstants.BoardHeight; y++)
                 {
                     TokenColor color = PickNonMatchingInitialColor(x, y);
-                    _grid[x, y] = new TileData(_nextTileId++, color);
+                    _grid[x, y] = new TileData(_nextTileId++, color, SpecialType.None);
                 }
             }
         }
 
         private TokenColor PickNonMatchingInitialColor(int x, int y)
         {
-            // At most two colors can be forbidden (from x-1/x-2 and y-1/y-2), leaving >= 4 valid choices.
             int forbiddenHorizontal = -1;
             if (x >= 2 && _grid[x - 1, y].Color == _grid[x - 2, y].Color)
             {
@@ -417,6 +775,16 @@ namespace Match3PvP.Core
 
             int chosenIndex = _rng.Next(count);
             return (TokenColor)candidates[chosenIndex];
+        }
+
+        private bool IsSwapLegal(int x1, int y1, int x2, int y2)
+        {
+            if (_grid[x1, y1].Special != SpecialType.None && _grid[x2, y2].Special != SpecialType.None)
+            {
+                return true;
+            }
+
+            return WouldSwapCreateMatch(x1, y1, x2, y2);
         }
 
         private bool WouldSwapCreateMatch(int x1, int y1, int x2, int y2)

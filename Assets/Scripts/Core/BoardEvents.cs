@@ -25,6 +25,26 @@ namespace Match3PvP.Core
         }
     }
 
+    /// <summary>
+    /// Emitted when two adjacent special pieces combine: the swiped piece (FromX, FromY)
+    /// moves onto the target piece (ToX, ToY) while the target piece stays in place.
+    /// </summary>
+    public sealed class SpecialCombineEvent : BoardEvent
+    {
+        public int FromX { get; }
+        public int FromY { get; }
+        public int ToX { get; }
+        public int ToY { get; }
+
+        public SpecialCombineEvent(int fromX, int fromY, int toX, int toY)
+        {
+            FromX = fromX;
+            FromY = fromY;
+            ToX = toX;
+            ToY = toY;
+        }
+    }
+
     public sealed class InvalidSwapEvent : BoardEvent
     {
         public int X1 { get; }
@@ -58,24 +78,56 @@ namespace Match3PvP.Core
     public sealed class GravityDropEvent : BoardEvent
     {
         public int CascadeStep { get; }
-        public IReadOnlyList<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)> Moves { get; }
+        public IReadOnlyList<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color, SpecialType special)> Moves { get; }
 
         public GravityDropEvent(
             int cascadeStep,
-            IReadOnlyList<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)> moves)
+            IReadOnlyList<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color, SpecialType special)> moves)
         {
             CascadeStep = cascadeStep;
             Moves = moves;
         }
     }
 
+    public sealed class SpecialForgedEvent : BoardEvent
+    {
+        public int CascadeStep { get; }
+        public int X { get; }
+        public int Y { get; }
+        public int TileId { get; }
+        public TokenColor Color { get; }
+        public SpecialType Special { get; }
+
+        public SpecialForgedEvent(int cascadeStep, int x, int y, int tileId, TokenColor color, SpecialType special)
+        {
+            CascadeStep = cascadeStep;
+            X = x;
+            Y = y;
+            TileId = tileId;
+            Color = color;
+            Special = special;
+        }
+    }
+
     public sealed class BoardReshuffledEvent : BoardEvent
     {
-        public IReadOnlyList<(int x, int y, int tileId, TokenColor color)> Tiles { get; }
+        public IReadOnlyList<(int x, int y, int tileId, TokenColor color, SpecialType special)> Tiles { get; }
 
-        public BoardReshuffledEvent(IReadOnlyList<(int x, int y, int tileId, TokenColor color)> tiles)
+        public BoardReshuffledEvent(IReadOnlyList<(int x, int y, int tileId, TokenColor color, SpecialType special)> tiles)
         {
             Tiles = tiles;
+        }
+    }
+
+    public sealed class BonusMoveGrantedEvent : BoardEvent
+    {
+        public int ActivePlayerIndex { get; }
+        public int MovesRemaining { get; }
+
+        public BonusMoveGrantedEvent(int activePlayerIndex, int movesRemaining)
+        {
+            ActivePlayerIndex = activePlayerIndex;
+            MovesRemaining = movesRemaining;
         }
     }
 

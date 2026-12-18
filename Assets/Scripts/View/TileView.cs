@@ -15,6 +15,7 @@ namespace Match3PvP.View
         private const float SelectedScaleMultiplier = 1.08f;
 
         [SerializeField] private SpriteRenderer _tokenRenderer;
+        [SerializeField] private SpriteRenderer _specialBadgeRenderer;
         [SerializeField] private SpriteRenderer _highlightRenderer;
         [SerializeField] private SpriteRenderer _contrastBackdropRenderer;
 
@@ -24,6 +25,7 @@ namespace Match3PvP.View
 
         public int TileId { get; private set; }
         public TokenColor Color { get; private set; }
+        public SpecialType Special { get; private set; }
         public int GridX { get; private set; }
         public int GridY { get; private set; }
         public bool IsSelected { get; private set; }
@@ -33,15 +35,22 @@ namespace Match3PvP.View
         /// </summary>
         public void InitializeRenderers(
             SpriteRenderer tokenRenderer,
+            SpriteRenderer specialBadgeRenderer,
             SpriteRenderer highlightRenderer,
             SpriteRenderer contrastBackdropRenderer,
             Vector3 baseScale)
         {
             _tokenRenderer = tokenRenderer;
+            _specialBadgeRenderer = specialBadgeRenderer;
             _highlightRenderer = highlightRenderer;
             _contrastBackdropRenderer = contrastBackdropRenderer;
             _baseScale = baseScale;
             transform.localScale = _baseScale;
+
+            if (_specialBadgeRenderer != null)
+            {
+                _specialBadgeRenderer.enabled = false;
+            }
 
             if (_highlightRenderer != null)
             {
@@ -57,12 +66,13 @@ namespace Match3PvP.View
         /// <summary>
         /// Binds this pooled view to a Core/ TileData snapshot and grid position.
         /// </summary>
-        public void Bind(TileData data, int gridX, int gridY, Sprite tokenSprite, bool highContrast)
+        public void Bind(TileData data, int gridX, int gridY, Sprite tokenSprite, Sprite specialBadgeSprite, bool highContrast)
         {
             StopActiveTweens();
 
             TileId = data.TileId;
             Color = data.Color;
+            Special = data.Special;
             GridX = gridX;
             GridY = gridY;
             IsSelected = false;
@@ -73,6 +83,14 @@ namespace Match3PvP.View
                 // Keep white tint when using pre-colored carved sprites; fall back to palette tint if sprite is missing.
                 _tokenRenderer.color = tokenSprite != null ? UnityEngine.Color.white : TimberCampPalette.GetTokenColor(data.Color);
                 _tokenRenderer.sortingOrder = BaseSortingOrder;
+            }
+
+            if (_specialBadgeRenderer != null)
+            {
+                bool hasSpecial = data.Special != SpecialType.None && specialBadgeSprite != null;
+                _specialBadgeRenderer.sprite = specialBadgeSprite;
+                _specialBadgeRenderer.enabled = hasSpecial;
+                _specialBadgeRenderer.sortingOrder = BaseSortingOrder + 2;
             }
 
             if (_highlightRenderer != null)
@@ -142,6 +160,11 @@ namespace Match3PvP.View
             if (_tokenRenderer != null)
             {
                 _tokenRenderer.sortingOrder = lifted ? LiftedSortingOrder : BaseSortingOrder;
+            }
+
+            if (_specialBadgeRenderer != null)
+            {
+                _specialBadgeRenderer.sortingOrder = lifted ? LiftedSortingOrder + 2 : BaseSortingOrder + 2;
             }
         }
 

@@ -23,6 +23,15 @@ namespace Match3PvP.Editor
             "Assets/Art/Tokens/Token_Orange_Plus.png"
         };
 
+        private static readonly string[] SpecialBadgeAssetPaths =
+        {
+            null, // SpecialType.None
+            "Assets/Art/Tokens/Special_LineHorizontal.png",
+            "Assets/Art/Tokens/Special_LineVertical.png",
+            "Assets/Art/Tokens/Special_Bomb.png",
+            "Assets/Art/Tokens/Special_Bolt.png"
+        };
+
         private const string CellAssetPath = "Assets/Art/Arenas/TimberCamp/BoardCell_Square.png";
         private const string FrameAssetPath = "Assets/Art/Arenas/TimberCamp/BoardFrame_TimberCamp.png";
         private const string HighlightAssetPath = "Assets/Art/Arenas/TimberCamp/TileHighlight_Ring.png";
@@ -55,6 +64,19 @@ namespace Match3PvP.Editor
                     Debug.LogError($"[Match3PvP] Failed to load token sprite at {TokenAssetPaths[i]}");
                 }
                 tokenSpritesProp.GetArrayElementAtIndex(i).objectReferenceValue = sprite;
+            }
+
+            SerializedProperty specialBadgesProp = serialized.FindProperty("_specialBadgeSprites");
+            specialBadgesProp.arraySize = SpecialBadgeAssetPaths.Length;
+            for (int i = 1; i < SpecialBadgeAssetPaths.Length; i++)
+            {
+                EnsureSpriteImport(SpecialBadgeAssetPaths[i], pixelsPerUnit: 256f);
+                Sprite badgeSprite = AssetDatabase.LoadAssetAtPath<Sprite>(SpecialBadgeAssetPaths[i]);
+                if (badgeSprite == null)
+                {
+                    Debug.LogError($"[Match3PvP] Failed to load special badge sprite at {SpecialBadgeAssetPaths[i]}");
+                }
+                specialBadgesProp.GetArrayElementAtIndex(i).objectReferenceValue = badgeSprite;
             }
 
             EnsureSpriteImport(CellAssetPath, pixelsPerUnit: 128f);

@@ -151,7 +151,8 @@ namespace Match3PvP.Core.Tests
 
             Assert.IsTrue(foundSurvivingTileDrop, "Surviving tile above L-shape should retain its TileId during gravity drop.");
             Assert.IsInstanceOf<TurnChangedEvent>(events[events.Count - 1]);
-            Assert.AreEqual(4, board.Turn.MovesRemaining);
+            // L-shape forges a Bomb, refunding +1 move back (capped at full 5 moves).
+            Assert.AreEqual(BoardConstants.MovesPerTurn, board.Turn.MovesRemaining);
         }
 
         [Test]

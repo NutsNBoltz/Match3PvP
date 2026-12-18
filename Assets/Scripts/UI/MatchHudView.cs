@@ -64,6 +64,8 @@ namespace Match3PvP.UI
         private Tween _p1ScoreTween;
         private Tween _p2ScoreTween;
         private Tween _modalTween;
+        private Tween _pipBonusTween;
+        private bool _showBonusMoveTagNextUpdate;
 
         private void Awake()
         {
@@ -85,6 +87,7 @@ namespace Match3PvP.UI
                 if (_animationQueue != null)
                 {
                     _animationQueue.OnTurnChanged += HandleTurnChanged;
+                    _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                     _animationQueue.OnMatchEnded += HandleMatchEnded;
                 }
             }
@@ -102,6 +105,7 @@ namespace Match3PvP.UI
                     if (_animationQueue != null)
                     {
                         _animationQueue.OnTurnChanged += HandleTurnChanged;
+                        _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                         _animationQueue.OnMatchEnded += HandleMatchEnded;
                     }
                 }
@@ -138,6 +142,17 @@ namespace Match3PvP.UI
         private void HandleTurnChanged(TurnChangedEvent e)
         {
             UpdateHud(e.ActivePlayerIndex, e.MovesRemaining, e.P1Score, e.P2Score, e.CurrentRound, e.TotalRounds, animate: true);
+        }
+
+        private void HandleBonusMoveGranted(BonusMoveGrantedEvent e)
+        {
+            _showBonusMoveTagNextUpdate = true;
+
+            int pipIndex = Mathf.Clamp(e.MovesRemaining - 1, 0, (_movePips != null ? _movePips.Length - 1 : 0));
+            if (_movePips != null && pipIndex < _movePips.Length && _movePips[pipIndex] != null)
+            {
+                PunchTransform(_movePips[pipIndex].rectTransform, ref _pipBonusTween);
+            }
         }
 
         private void HandleMatchEnded(MatchEndedEvent e)
@@ -205,7 +220,12 @@ namespace Match3PvP.UI
             if (_turnLabelText != null)
             {
                 string activeName = p1Active ? _player1Name : _player2Name;
-                _turnLabelText.text = $"ROUND {currentRound} / {totalRounds}  •  {activeName.ToUpperInvariant()}";
+                string suffix = _showBonusMoveTagNextUpdate ? "  •  +1 MOVE!" : string.Empty;
+                _turnLabelText.color = _showBonusMoveTagNextUpdate
+                    ? TimberCampPalette.AmberGold
+                    : TimberCampPalette.ParchmentCard;
+                _turnLabelText.text = $"ROUND {currentRound} / {totalRounds}  •  {activeName.ToUpperInvariant()}{suffix}";
+                _showBonusMoveTagNextUpdate = false;
             }
 
             if (_movePips != null)
@@ -697,6 +717,7 @@ namespace Match3PvP.UI
             if (_animationQueue != null)
             {
                 _animationQueue.OnTurnChanged -= HandleTurnChanged;
+                _animationQueue.OnBonusMoveGranted -= HandleBonusMoveGranted;
                 _animationQueue.OnMatchEnded -= HandleMatchEnded;
             }
 
@@ -713,6 +734,7 @@ namespace Match3PvP.UI
             if (_p1ScoreTween.isAlive) _p1ScoreTween.Stop();
             if (_p2ScoreTween.isAlive) _p2ScoreTween.Stop();
             if (_modalTween.isAlive) _modalTween.Stop();
+            if (_pipBonusTween.isAlive) _pipBonusTween.Stop();
         }
     }
 }

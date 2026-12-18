@@ -29,6 +29,8 @@ namespace Match3PvP.View
         [Header("Timber Camp Sprites")]
         [Tooltip("Indexed by TokenColor: 0=Blue, 1=Red, 2=Green, 3=Yellow, 4=Purple, 5=Orange.")]
         [SerializeField] private Sprite[] _tokenSprites = new Sprite[BoardConstants.ColorCount];
+        [Tooltip("Indexed by SpecialType: 1=LineHorizontal, 2=LineVertical, 3=Bomb, 4=Bolt.")]
+        [SerializeField] private Sprite[] _specialBadgeSprites = new Sprite[5];
         [SerializeField] private Sprite _cellSprite;
         [SerializeField] private Sprite _boardFrameSprite;
         [SerializeField] private Sprite _tileHighlightSprite;
@@ -243,10 +245,49 @@ namespace Match3PvP.View
         }
 
         /// <summary>
+        /// Spawns a newly forged special TileView at (x, y) from the pool for SpecialForgedEvent playback.
+        /// </summary>
+        public TileView SpawnForgedSpecialView(int x, int y, int tileId, TokenColor color, SpecialType special)
+        {
+            if (BoardState.IsInBounds(x, y) && _gridViews[x, y] != null)
+            {
+                ReleaseTileAt(x, y);
+            }
+
+            TileView tileView = _tilePool.Count > 0
+                ? _tilePool.Pop()
+                : CreateTileViewInstance(_activeTilesById.Count);
+
+            tileView.transform.localPosition = GridToLocalPosition(x, y);
+            tileView.Bind(
+                new TileData(tileId, color, special),
+                x,
+                y,
+                GetTokenSprite(color),
+                GetSpecialBadgeSprite(special),
+                _highContrastTokens);
+
+            _activeTilesById[tileId] = tileView;
+            if (BoardState.IsInBounds(x, y))
+            {
+                _gridViews[x, y] = tileView;
+            }
+
+            return tileView;
+        }
+
+        /// <summary>
         /// Moves an existing surviving tile view or spawns a pooled refill tile above the board
         /// so AnimationQueue can drop it smoothly into (toX, toY).
         /// </summary>
-        public TileView PrepareDropTileView(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)
+        public TileView PrepareDropTileView(
+            int fromX,
+            int fromY,
+            int toX,
+            int toY,
+            int tileId,
+            TokenColor color,
+            SpecialType special)
         {
             TileView tileView;
             if (fromY >= BoardConstants.BoardHeight)
@@ -256,7 +297,13 @@ namespace Match3PvP.View
                     : CreateTileViewInstance(_activeTilesById.Count);
 
                 tileView.transform.localPosition = GridToLocalPosition(fromX, fromY);
-                tileView.Bind(new TileData(tileId, color), toX, toY, GetTokenSprite(color), _highContrastTokens);
+                tileView.Bind(
+                    new TileData(tileId, color, special),
+                    toX,
+                    toY,
+                    GetTokenSprite(color),
+                    GetSpecialBadgeSprite(special),
+                    _highContrastTokens);
                 _activeTilesById[tileId] = tileView;
             }
             else
@@ -288,13 +335,13 @@ namespace Match3PvP.View
         /// <summary>
         /// Rebinds all 64 tiles after a deterministic deadlock reshuffle.
         /// </summary>
-        public void ApplyReshuffleVisuals(IReadOnlyList<(int x, int y, int tileId, TokenColor color)> tiles)
+        public void ApplyReshuffleVisuals(IReadOnlyList<(int x, int y, int tileId, TokenColor color, SpecialType special)> tiles)
         {
             ReleaseAllActiveTiles();
             for (int i = 0; i < tiles.Count; i++)
             {
-                (int x, int y, int tileId, TokenColor color) = tiles[i];
-                SpawnTileView(new TileData(tileId, color), x, y);
+                (int x, int y, int tileId, TokenColor color, SpecialType special) = tiles[i];
+                SpawnTileView(new TileData(tileId, color, special), x, y);
             }
         }
 
@@ -425,6 +472,11 @@ namespace Match3PvP.View
 
             var tokenRenderer = tileGo.AddComponent<SpriteRenderer>();
 
+            var badgeGo = new GameObject("SpecialBadge");
+            badgeGo.transform.SetParent(tileGo.transform, false);
+            badgeGo.transform.localScale = new Vector3(0.72f, 0.72f, 1f);
+            var specialBadgeRenderer = badgeGo.AddComponent<SpriteRenderer>();
+
             var highlightGo = new GameObject("HighlightRing");
             highlightGo.transform.SetParent(tileGo.transform, false);
             var highlightRenderer = highlightGo.AddComponent<SpriteRenderer>();
@@ -450,7 +502,7 @@ namespace Match3PvP.View
             }
 
             var tileView = tileGo.AddComponent<TileView>();
-            tileView.InitializeRenderers(tokenRenderer, highlightRenderer, contrastRenderer, baseScale);
+            tileView.InitializeRenderers(tokenRenderer, specialBadgeRenderer, highlightRenderer, contrastRenderer, baseScale);
             return tileView;
         }
 
@@ -476,9 +528,20 @@ namespace Match3PvP.View
                 : CreateTileViewInstance(_activeTilesById.Count);
 
             tileView.transform.localPosition = GridToLocalPosition(x, y);
-            tileView.Bind(data, x, y, GetTokenSprite(data.Color), _highContrastTokens);
+            tileView.Bind(data, x, y, GetTokenSprite(data.Color), GetSpecialBadgeSprite(data.Special), _highContrastTokens);
             _activeTilesById[data.TileId] = tileView;
             _gridViews[x, y] = tileView;
+        }
+
+        private Sprite GetSpecialBadgeSprite(SpecialType special)
+        {
+            int idx = (int)special;
+            if (idx > 0 && _specialBadgeSprites != null && idx < _specialBadgeSprites.Length)
+            {
+                return _specialBadgeSprites[idx];
+            }
+
+            return null;
         }
 
         private void ReleaseAllActiveTiles()

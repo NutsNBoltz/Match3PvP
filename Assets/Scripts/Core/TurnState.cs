@@ -55,20 +55,29 @@ namespace Match3PvP.Core
         }
 
         /// <summary>
-        /// Decrements MovesRemaining on a valid swap; toggles active player when 0,
-        /// advances rounds after both players complete a turn, and ends the match after TotalRounds.
+        /// Decrements MovesRemaining on a valid swap. If grantBonusMove is true (at least one special
+        /// piece was forged during this move or its cascades), refunds at most 1 move back up to
+        /// MovesPerTurn (never exceeding full slots). Toggles active player and advances rounds when 0.
         /// </summary>
-        public void ConsumeMove()
+        public bool ConsumeMove(bool grantBonusMove = false)
         {
             if (IsMatchOver)
             {
-                return;
+                return false;
             }
 
             MovesRemaining--;
+
+            bool refunded = false;
+            if (grantBonusMove && MovesRemaining < BoardConstants.MovesPerTurn)
+            {
+                MovesRemaining++;
+                refunded = true;
+            }
+
             if (MovesRemaining > 0)
             {
-                return;
+                return refunded;
             }
 
             _turnsCompletedInRound++;
@@ -80,7 +89,7 @@ namespace Match3PvP.Core
                     IsMatchOver = true;
                     MovesRemaining = 0;
                     WinnerPlayerIndex = P1Score > P2Score ? 0 : (P2Score > P1Score ? 1 : -1);
-                    return;
+                    return false;
                 }
 
                 CurrentRound++;
@@ -88,6 +97,7 @@ namespace Match3PvP.Core
 
             ActivePlayerIndex = ActivePlayerIndex == 0 ? 1 : 0;
             MovesRemaining = BoardConstants.MovesPerTurn;
+            return false;
         }
     }
 }

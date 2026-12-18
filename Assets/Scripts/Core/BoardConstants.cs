@@ -27,17 +27,33 @@ namespace Match3PvP.Core
     }
 
     /// <summary>
+    /// Special piece modifier attached to a colored tile.
+    /// Specials keep their base TokenColor so they match normally by color,
+    /// and can also be swapped directly with any adjacent special to stack effects.
+    /// </summary>
+    public enum SpecialType : byte
+    {
+        None = 0,
+        LineHorizontal = 1,
+        LineVertical = 2,
+        Bomb = 3,
+        Bolt = 4
+    }
+
+    /// <summary>
     /// Immutable value representing a single tile on the board with a stable identity.
     /// </summary>
     public readonly struct TileData
     {
         public readonly int TileId;
         public readonly TokenColor Color;
+        public readonly SpecialType Special;
 
-        public TileData(int tileId, TokenColor color)
+        public TileData(int tileId, TokenColor color, SpecialType special = SpecialType.None)
         {
             TileId = tileId;
             Color = color;
+            Special = special;
         }
     }
 }

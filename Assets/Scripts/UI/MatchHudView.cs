@@ -36,6 +36,7 @@ namespace Match3PvP.UI
         [SerializeField] private Sprite _cardSprite;
         [SerializeField] private Sprite _silhouetteSprite;
         [SerializeField] private Sprite _pipSprite;
+        [SerializeField] private Sprite _extraMoveStickerSprite;
 
         [Header("Player Labels")]
         [SerializeField] private string _player1Name = "Player 1";
@@ -62,6 +63,10 @@ namespace Match3PvP.UI
         private CanvasGroup _extraMoveCanvasGroup;
         private Image _extraMoveBorderImage;
         private Text _extraMoveText;
+
+        private RectTransform _extraMoveStickerRect;
+        private CanvasGroup _extraMoveStickerGroup;
+        private Sequence _extraMoveStickerSequence;
 
         private GameObject _winnerOverlayRoot;
         private RectTransform _winnerModalRect;
@@ -106,6 +111,7 @@ namespace Match3PvP.UI
                 if (_animationQueue != null)
                 {
                     _animationQueue.OnValidMoveStarted += HandleValidMoveStarted;
+                    _animationQueue.OnExtraMoveTriggered += HandleExtraMoveTriggered;
                     _animationQueue.OnTurnChanged += HandleTurnChanged;
                     _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                     _animationQueue.OnMatchEnded += HandleMatchEnded;
@@ -125,6 +131,7 @@ namespace Match3PvP.UI
                     if (_animationQueue != null)
                     {
                         _animationQueue.OnValidMoveStarted += HandleValidMoveStarted;
+                        _animationQueue.OnExtraMoveTriggered += HandleExtraMoveTriggered;
                         _animationQueue.OnTurnChanged += HandleTurnChanged;
                         _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                         _animationQueue.OnMatchEnded += HandleMatchEnded;
@@ -174,6 +181,7 @@ namespace Match3PvP.UI
         {
             HideWinnerOverlay();
             HideExtraMoveBanner();
+            HideExtraMoveSticker();
             _lastP1Score = -1;
             _lastP2Score = -1;
             _activePlayerIndex = -1;
@@ -205,6 +213,25 @@ namespace Match3PvP.UI
             }
         }
 
+        private void HandleExtraMoveTriggered()
+        {
+            // Fires IMMEDIATELY on the first SpecialForgedEvent of the move (zero waiting for cascades to finish!).
+            _showBonusMoveTagNextUpdate = true;
+
+            if (_displayedMovesRemaining < BoardConstants.MovesPerTurn)
+            {
+                _displayedMovesRemaining++;
+                int pipIndex = Mathf.Clamp(_displayedMovesRemaining - 1, 0, (_movePips != null ? _movePips.Length - 1 : 0));
+                if (_movePips != null && pipIndex < _movePips.Length && _movePips[pipIndex] != null)
+                {
+                    Image pulseRing = (_movePipRings != null && pipIndex < _movePipRings.Length) ? _movePipRings[pipIndex] : null;
+                    FlickerPipBackIn(_movePips[pipIndex], pulseRing);
+                }
+            }
+
+            PlayExtraMoveSticker();
+        }
+
         private void HandleTurnChanged(TurnChangedEvent e)
         {
             UpdateHud(e.ActivePlayerIndex, e.MovesRemaining, e.P1Score, e.P2Score, e.CurrentRound, e.TotalRounds, animate: true);
@@ -213,15 +240,6 @@ namespace Match3PvP.UI
         private void HandleBonusMoveGranted(BonusMoveGrantedEvent e)
         {
             _showBonusMoveTagNextUpdate = true;
-
-            int pipIndex = Mathf.Clamp(e.MovesRemaining - 1, 0, (_movePips != null ? _movePips.Length - 1 : 0));
-            if (_movePips != null && pipIndex < _movePips.Length && _movePips[pipIndex] != null)
-            {
-                Image pulseRing = (_movePipRings != null && pipIndex < _movePipRings.Length) ? _movePipRings[pipIndex] : null;
-                FlickerPipBackIn(_movePips[pipIndex], pulseRing);
-            }
-
-            PlayExtraMoveBanner();
         }
 
         private void HandleMatchEnded(MatchEndedEvent e)
@@ -380,9 +398,48 @@ namespace Match3PvP.UI
             _pipFlickerSequence = seq;
         }
 
-        private void PlayExtraMoveBanner()
+        private void PlayExtraMoveSticker()
         {
-            PlayCenterBanner("EXTRA MOVE!", TimberCampPalette.AmberGold, holdDuration: 0.28f);
+            if (_extraMoveStickerRect == null || _extraMoveStickerGroup == null)
+            {
+                PlayCenterBanner("EXTRA MOVE!", TimberCampPalette.AmberGold, holdDuration: 0.30f);
+                return;
+            }
+
+            if (_extraMoveStickerSequence.isAlive)
+            {
+                _extraMoveStickerSequence.Stop();
+            }
+
+            _extraMoveStickerRect.gameObject.SetActive(true);
+            _extraMoveStickerRect.anchoredPosition = new Vector2(0f, -26f);
+            _extraMoveStickerRect.localScale = new Vector3(0.22f, 0.22f, 1f);
+            _extraMoveStickerRect.localRotation = Quaternion.Euler(0f, 0f, -8f);
+            _extraMoveStickerGroup.alpha = 0f;
+
+            // Bouncy peel-and-stick arcade sticker slap with squash/stretch settle!
+            _extraMoveStickerSequence = Sequence.Create()
+                .Group(Tween.Alpha(_extraMoveStickerGroup, 1f, 0.10f, Ease.OutQuad))
+                .Group(Tween.UIAnchoredPositionY(_extraMoveStickerRect, 12f, 0.18f, Ease.OutBack))
+                .Group(Tween.Scale(_extraMoveStickerRect, new Vector3(1.22f, 1.16f, 1f), 0.16f, Ease.OutBack))
+                .Group(Tween.LocalRotation(_extraMoveStickerRect, Quaternion.Euler(0f, 0f, 3.5f), 0.16f, Ease.OutQuad))
+                .Chain(Tween.Scale(_extraMoveStickerRect, new Vector3(0.95f, 1.04f, 1f), 0.08f, Ease.InOutQuad))
+                .Group(Tween.LocalRotation(_extraMoveStickerRect, Quaternion.Euler(0f, 0f, -1.5f), 0.08f, Ease.InOutQuad))
+                .Chain(Tween.Scale(_extraMoveStickerRect, Vector3.one, 0.09f, Ease.OutQuad))
+                .Group(Tween.LocalRotation(_extraMoveStickerRect, Quaternion.identity, 0.09f, Ease.OutQuad))
+                .ChainDelay(0.36f)
+                .Chain(Tween.UIAnchoredPositionY(_extraMoveStickerRect, 58f, 0.24f, Ease.InQuad))
+                .Group(Tween.Scale(_extraMoveStickerRect, new Vector3(1.10f, 0.92f, 1f), 0.24f, Ease.InQuad))
+                .Group(Tween.Alpha(_extraMoveStickerGroup, 0f, 0.22f, Ease.InQuad))
+                .OnComplete(this, hud => hud.HideExtraMoveSticker());
+        }
+
+        private void HideExtraMoveSticker()
+        {
+            if (_extraMoveStickerRect != null)
+            {
+                _extraMoveStickerRect.gameObject.SetActive(false);
+            }
         }
 
         private void PlayCenterBanner(string message, Color accentColor, float holdDuration)
@@ -785,7 +842,45 @@ namespace Match3PvP.UI
             _timerValueText.text = $"{BoardConstants.TurnDurationSeconds}s";
 
             BuildExtraMoveBanner(font);
+            BuildExtraMoveSticker();
             BuildWinnerOverlay(font);
+        }
+
+        private void BuildExtraMoveSticker()
+        {
+            if (_extraMoveStickerSprite == null)
+            {
+                return;
+            }
+
+            var anchorGo = new GameObject("ExtraMoveStickerAnchor");
+            anchorGo.transform.SetParent(_safePortraitRoot, false);
+            var anchorRect = anchorGo.AddComponent<RectTransform>();
+            anchorRect.anchorMin = new Vector2(0.5f, 0.61f);
+            anchorRect.anchorMax = new Vector2(0.5f, 0.61f);
+            anchorRect.pivot = new Vector2(0.5f, 0.5f);
+            anchorRect.anchoredPosition = Vector2.zero;
+            anchorRect.sizeDelta = new Vector2(740f, 278f);
+
+            var stickerGo = new GameObject("ExtraMoveSticker");
+            stickerGo.transform.SetParent(anchorRect, false);
+            _extraMoveStickerRect = stickerGo.AddComponent<RectTransform>();
+            _extraMoveStickerRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _extraMoveStickerRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _extraMoveStickerRect.pivot = new Vector2(0.5f, 0.5f);
+            _extraMoveStickerRect.anchoredPosition = Vector2.zero;
+            _extraMoveStickerRect.sizeDelta = new Vector2(720f, 270f);
+
+            _extraMoveStickerGroup = stickerGo.AddComponent<CanvasGroup>();
+            _extraMoveStickerGroup.blocksRaycasts = false;
+            _extraMoveStickerGroup.interactable = false;
+
+            var img = stickerGo.AddComponent<Image>();
+            img.sprite = _extraMoveStickerSprite;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+
+            stickerGo.SetActive(false);
         }
 
         private void BuildExtraMoveBanner(Font font)
@@ -1135,6 +1230,7 @@ namespace Match3PvP.UI
             if (_animationQueue != null)
             {
                 _animationQueue.OnValidMoveStarted -= HandleValidMoveStarted;
+                _animationQueue.OnExtraMoveTriggered -= HandleExtraMoveTriggered;
                 _animationQueue.OnTurnChanged -= HandleTurnChanged;
                 _animationQueue.OnBonusMoveGranted -= HandleBonusMoveGranted;
                 _animationQueue.OnMatchEnded -= HandleMatchEnded;
@@ -1155,6 +1251,7 @@ namespace Match3PvP.UI
             if (_modalTween.isAlive) _modalTween.Stop();
             if (_pipFlickerSequence.isAlive) _pipFlickerSequence.Stop();
             if (_extraMoveBannerSequence.isAlive) _extraMoveBannerSequence.Stop();
+            if (_extraMoveStickerSequence.isAlive) _extraMoveStickerSequence.Stop();
         }
     }
 }

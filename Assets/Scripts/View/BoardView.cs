@@ -21,8 +21,8 @@ namespace Match3PvP.View
         private const float FrameInnerGutter = 0.16f;
 
         [Header("Board Initialization")]
-        [SerializeField] private int _seed = 12345;
-        [SerializeField] private bool _useRandomSeed = true;
+        [SerializeField] private int _debugSeed = 12345;
+        [SerializeField] private bool _lockSeedForDebugging = false;
         [SerializeField] private bool _showTokens = true;
         [SerializeField] private bool _highContrastTokens = false;
 
@@ -109,7 +109,7 @@ namespace Match3PvP.View
 
         private void Start()
         {
-            int activeSeed = _useRandomSeed ? GenerateFreshSeed() : _seed;
+            int activeSeed = _lockSeedForDebugging ? _debugSeed : GenerateFreshSeed();
             InitializeFromCore(new BoardState(activeSeed, isPvP: true));
         }
 
@@ -149,9 +149,9 @@ namespace Match3PvP.View
             }
 
             _matchCounter++;
-            int nextSeed = _useRandomSeed
-                ? GenerateFreshSeed()
-                : _seed + _matchCounter;
+            int nextSeed = _lockSeedForDebugging
+                ? _debugSeed + _matchCounter
+                : GenerateFreshSeed();
             InitializeFromCore(new BoardState(nextSeed, isPvP: true));
         }
 

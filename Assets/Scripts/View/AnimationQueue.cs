@@ -31,9 +31,11 @@ namespace Match3PvP.View
         private bool _isAnimating;
         private readonly List<(int x, int y)> _activeSweepOrigins = new List<(int x, int y)>(4);
         private readonly List<(int x, int y, TokenColor color)> _activeBoltTriggers = new List<(int x, int y, TokenColor color)>(4);
+        private bool _extraMoveAnnouncedThisMove;
 
         public bool IsAnimating => _isAnimating;
         public event Action OnValidMoveStarted;
+        public event Action OnExtraMoveTriggered;
         public event Action<TurnChangedEvent> OnTurnChanged;
         public event Action<BonusMoveGrantedEvent> OnBonusMoveGranted;
         public event Action<MatchEndedEvent> OnMatchEnded;
@@ -59,6 +61,7 @@ namespace Match3PvP.View
             _isAnimating = true;
             _pendingEvents = events;
             _eventIndex = 0;
+            _extraMoveAnnouncedThisMove = false;
 
             PlayNextEvent();
         }
@@ -353,6 +356,12 @@ namespace Match3PvP.View
 
         private void PlaySpecialForged(SpecialForgedEvent e)
         {
+            if (!_extraMoveAnnouncedThisMove)
+            {
+                _extraMoveAnnouncedThisMove = true;
+                OnExtraMoveTriggered?.Invoke();
+            }
+
             TileView forgedTile = _boardView.SpawnForgedSpecialView(e.X, e.Y, e.TileId, e.Color, e.Special);
             if (forgedTile == null)
             {
@@ -466,6 +475,7 @@ namespace Match3PvP.View
             _isAnimating = false;
             _activeSweepOrigins.Clear();
             _activeBoltTriggers.Clear();
+            _extraMoveAnnouncedThisMove = false;
         }
 
         public void StopPlayback()
@@ -480,6 +490,7 @@ namespace Match3PvP.View
             _isAnimating = false;
             _activeSweepOrigins.Clear();
             _activeBoltTriggers.Clear();
+            _extraMoveAnnouncedThisMove = false;
         }
 
         private void OnDisable()

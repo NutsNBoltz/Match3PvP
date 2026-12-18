@@ -85,11 +85,39 @@ namespace Match3PvP.Core
         public int MovesRemaining { get; }
         public int P1Score { get; }
         public int P2Score { get; }
+        public int CurrentRound { get; }
+        public int TotalRounds { get; }
 
-        public TurnChangedEvent(int activePlayerIndex, int movesRemaining, int p1Score, int p2Score)
+        public TurnChangedEvent(
+            int activePlayerIndex,
+            int movesRemaining,
+            int p1Score,
+            int p2Score,
+            int currentRound = 1,
+            int totalRounds = BoardConstants.RoundsPerMatch)
         {
             ActivePlayerIndex = activePlayerIndex;
             MovesRemaining = movesRemaining;
+            P1Score = p1Score;
+            P2Score = p2Score;
+            CurrentRound = currentRound;
+            TotalRounds = totalRounds;
+        }
+    }
+
+    /// <summary>
+    /// Emitted once after the final round's last move settles.
+    /// WinnerPlayerIndex: 0 = Player 1, 1 = Player 2, -1 = Draw.
+    /// </summary>
+    public sealed class MatchEndedEvent : BoardEvent
+    {
+        public int WinnerPlayerIndex { get; }
+        public int P1Score { get; }
+        public int P2Score { get; }
+
+        public MatchEndedEvent(int winnerPlayerIndex, int p1Score, int p2Score)
+        {
+            WinnerPlayerIndex = winnerPlayerIndex;
             P1Score = p1Score;
             P2Score = p2Score;
         }

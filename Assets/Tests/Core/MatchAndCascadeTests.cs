@@ -169,8 +169,48 @@ namespace Match3PvP.Core.Tests
 
             Assert.AreEqual(1, board.Turn.ActivePlayerIndex);
             Assert.AreEqual(BoardConstants.MovesPerTurn, board.Turn.MovesRemaining);
+            Assert.AreEqual(1, board.Turn.CurrentRound);
+            Assert.IsFalse(board.Turn.IsMatchOver);
             Assert.Greater(board.Turn.P1Score, 0);
             Assert.AreEqual(0, board.Turn.P2Score);
+        }
+
+        [Test]
+        public void TrySwap_ThreeFullRounds_EmitsMatchEndedWithHighestScoreWinnerAndBlocksFurtherMoves()
+        {
+            var board = new BoardState(202612, isPvP: true, startingPlayerIndex: 0);
+            int totalMovesInMatch = BoardConstants.RoundsPerMatch * 2 * BoardConstants.MovesPerTurn; // 30 moves
+            MatchEndedEvent endedEvent = null;
+
+            for (int move = 1; move <= totalMovesInMatch; move++)
+            {
+                (int x1, int y1, int x2, int y2) = FindFirstLegalSwapCoords(board);
+                Assert.GreaterOrEqual(x1, 0, $"Move {move} had no legal swap.");
+
+                List<BoardEvent> events = board.TrySwap(x1, y1, x2, y2);
+                Assert.Greater(events.Count, 0);
+
+                if (move < totalMovesInMatch)
+                {
+                    Assert.IsFalse(board.Turn.IsMatchOver, $"Match ended early on move {move}.");
+                }
+                else
+                {
+                    Assert.IsTrue(board.Turn.IsMatchOver, "Match should end on move 30.");
+                    endedEvent = events[events.Count - 1] as MatchEndedEvent;
+                }
+            }
+
+            Assert.IsNotNull(endedEvent, "Final move must emit MatchEndedEvent.");
+            int expectedWinner = board.Turn.P1Score > board.Turn.P2Score ? 0
+                : (board.Turn.P2Score > board.Turn.P1Score ? 1 : -1);
+            Assert.AreEqual(expectedWinner, endedEvent.WinnerPlayerIndex);
+            Assert.AreEqual(board.Turn.P1Score, endedEvent.P1Score);
+            Assert.AreEqual(board.Turn.P2Score, endedEvent.P2Score);
+
+            // 31st move must be rejected cleanly with zero events.
+            (int nx1, int ny1, int nx2, int ny2) = FindFirstLegalSwapCoords(board);
+            Assert.AreEqual(0, board.TrySwap(nx1, ny1, nx2, ny2).Count);
         }
 
         [Test]

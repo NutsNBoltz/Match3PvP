@@ -3,7 +3,11 @@ using Match3PvP.Core;
 using Match3PvP.View;
 using PrimeTween;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem.UI;
+#endif
 
 namespace Match3PvP.UI
 {
@@ -20,6 +24,7 @@ namespace Match3PvP.UI
         private static readonly Color InkDarkColor = new Color32(0x1F, 0x28, 0x2B, 0xFF);
         private static readonly Color SubtleInkColor = new Color32(0x4A, 0x42, 0x3A, 0xFF);
         private static readonly Color SpentPipColor = new Color32(0x2D, 0x24, 0x1E, 0xFF);
+        private static readonly Color OverlayScrimColor = new Color32(0x11, 0x16, 0x18, 0xCC);
 
         [Header("References")]
         [SerializeField] private BoardView _boardView;
@@ -44,6 +49,11 @@ namespace Match3PvP.UI
         private Text _turnLabelText;
         private Image[] _movePips;
 
+        private GameObject _winnerOverlayRoot;
+        private RectTransform _winnerModalRect;
+        private Text _winnerHeadlineText;
+        private Text _winnerScoresText;
+
         private AnimationQueue _animationQueue;
         private int _lastP1Score = -1;
         private int _lastP2Score = -1;
@@ -53,6 +63,7 @@ namespace Match3PvP.UI
 
         private Tween _p1ScoreTween;
         private Tween _p2ScoreTween;
+        private Tween _modalTween;
 
         private void Awake()
         {
@@ -74,12 +85,15 @@ namespace Match3PvP.UI
                 if (_animationQueue != null)
                 {
                     _animationQueue.OnTurnChanged += HandleTurnChanged;
+                    _animationQueue.OnMatchEnded += HandleMatchEnded;
                 }
             }
         }
 
         private void Start()
         {
+            EnsureEventSystem();
+
             if (_boardView != null)
             {
                 if (_animationQueue == null)
@@ -88,6 +102,7 @@ namespace Match3PvP.UI
                     if (_animationQueue != null)
                     {
                         _animationQueue.OnTurnChanged += HandleTurnChanged;
+                        _animationQueue.OnMatchEnded += HandleMatchEnded;
                     }
                 }
 
@@ -110,6 +125,10 @@ namespace Match3PvP.UI
 
         private void HandleBoardInitialized(BoardState boardState)
         {
+            HideWinnerOverlay();
+            _lastP1Score = -1;
+            _lastP2Score = -1;
+
             if (boardState != null)
             {
                 SyncFromTurnState(boardState.Turn, animate: false);
@@ -118,15 +137,34 @@ namespace Match3PvP.UI
 
         private void HandleTurnChanged(TurnChangedEvent e)
         {
-            UpdateHud(e.ActivePlayerIndex, e.MovesRemaining, e.P1Score, e.P2Score, animate: true);
+            UpdateHud(e.ActivePlayerIndex, e.MovesRemaining, e.P1Score, e.P2Score, e.CurrentRound, e.TotalRounds, animate: true);
+        }
+
+        private void HandleMatchEnded(MatchEndedEvent e)
+        {
+            ShowWinnerOverlay(e.WinnerPlayerIndex, e.P1Score, e.P2Score);
         }
 
         private void SyncFromTurnState(TurnState turn, bool animate)
         {
-            UpdateHud(turn.ActivePlayerIndex, turn.MovesRemaining, turn.P1Score, turn.P2Score, animate);
+            UpdateHud(
+                turn.ActivePlayerIndex,
+                turn.MovesRemaining,
+                turn.P1Score,
+                turn.P2Score,
+                turn.CurrentRound,
+                turn.TotalRounds,
+                animate);
         }
 
-        private void UpdateHud(int activePlayerIndex, int movesRemaining, int p1Score, int p2Score, bool animate)
+        private void UpdateHud(
+            int activePlayerIndex,
+            int movesRemaining,
+            int p1Score,
+            int p2Score,
+            int currentRound,
+            int totalRounds,
+            bool animate)
         {
             bool p1Active = activePlayerIndex == 0;
 
@@ -167,7 +205,7 @@ namespace Match3PvP.UI
             if (_turnLabelText != null)
             {
                 string activeName = p1Active ? _player1Name : _player2Name;
-                _turnLabelText.text = $"{activeName.ToUpperInvariant()}  •  {movesRemaining} LEFT";
+                _turnLabelText.text = $"ROUND {currentRound} / {totalRounds}  •  {activeName.ToUpperInvariant()}";
             }
 
             if (_movePips != null)
@@ -178,6 +216,61 @@ namespace Match3PvP.UI
                     bool lit = i < movesRemaining;
                     _movePips[i].color = lit ? TimberCampPalette.AmberGold : SpentPipColor;
                 }
+            }
+        }
+
+        private void ShowWinnerOverlay(int winnerPlayerIndex, int p1Score, int p2Score)
+        {
+            if (_winnerOverlayRoot == null)
+            {
+                return;
+            }
+
+            if (_winnerHeadlineText != null)
+            {
+                if (winnerPlayerIndex == 0)
+                {
+                    _winnerHeadlineText.text = $"{_player1Name.ToUpperInvariant()} WINS!";
+                }
+                else if (winnerPlayerIndex == 1)
+                {
+                    _winnerHeadlineText.text = $"{_player2Name.ToUpperInvariant()} WINS!";
+                }
+                else
+                {
+                    _winnerHeadlineText.text = "IT'S A DRAW!";
+                }
+            }
+
+            if (_winnerScoresText != null)
+            {
+                _winnerScoresText.text = $"{_player1Name}: {p1Score}   —   {_player2Name}: {p2Score}";
+            }
+
+            _winnerOverlayRoot.SetActive(true);
+
+            if (_winnerModalRect != null)
+            {
+                if (_modalTween.isAlive) _modalTween.Stop();
+                _winnerModalRect.localScale = new Vector3(0.86f, 0.86f, 1f);
+                _modalTween = Tween.Scale(_winnerModalRect, Vector3.one, duration: 0.22f, ease: Ease.OutBack);
+            }
+        }
+
+        private void HideWinnerOverlay()
+        {
+            if (_winnerOverlayRoot != null)
+            {
+                _winnerOverlayRoot.SetActive(false);
+            }
+        }
+
+        private void HandlePlayAgainClicked()
+        {
+            HideWinnerOverlay();
+            if (_boardView != null)
+            {
+                _boardView.RestartMatch();
             }
         }
 
@@ -213,6 +306,8 @@ namespace Match3PvP.UI
             scaler.referenceResolution = new Vector2(1080f, 1920f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
+
+            canvasGo.AddComponent<GraphicRaycaster>();
 
             // Portrait + SafeArea root container
             var safeGo = new GameObject("SafePortraitHudRoot");
@@ -323,6 +418,136 @@ namespace Match3PvP.UI
                 pipImg.preserveAspect = true;
                 _movePips[i] = pipImg;
             }
+
+            BuildWinnerOverlay(font);
+        }
+
+        private void BuildWinnerOverlay(Font font)
+        {
+            _winnerOverlayRoot = new GameObject("WinnerOverlay");
+            _winnerOverlayRoot.transform.SetParent(_safePortraitRoot, false);
+            var overlayRect = _winnerOverlayRoot.AddComponent<RectTransform>();
+            overlayRect.anchorMin = Vector2.zero;
+            overlayRect.anchorMax = Vector2.one;
+            overlayRect.offsetMin = Vector2.zero;
+            overlayRect.offsetMax = Vector2.zero;
+
+            var scrimImg = _winnerOverlayRoot.AddComponent<Image>();
+            scrimImg.color = OverlayScrimColor;
+
+            // Centered parchment modal with brass/amber border
+            var modalGo = new GameObject("WinnerModalCard");
+            modalGo.transform.SetParent(overlayRect, false);
+            _winnerModalRect = modalGo.AddComponent<RectTransform>();
+            _winnerModalRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _winnerModalRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _winnerModalRect.pivot = new Vector2(0.5f, 0.5f);
+            _winnerModalRect.anchoredPosition = Vector2.zero;
+            _winnerModalRect.sizeDelta = new Vector2(760f, 440f);
+
+            var modalBorder = modalGo.AddComponent<Image>();
+            modalBorder.sprite = _cardSprite;
+            modalBorder.type = Image.Type.Sliced;
+            modalBorder.color = TimberCampPalette.AmberGold;
+
+            var innerGo = new GameObject("ModalParchment");
+            innerGo.transform.SetParent(_winnerModalRect, false);
+            var innerRect = innerGo.AddComponent<RectTransform>();
+            innerRect.anchorMin = Vector2.zero;
+            innerRect.anchorMax = Vector2.one;
+            innerRect.offsetMin = new Vector2(8f, 8f);
+            innerRect.offsetMax = new Vector2(-8f, -8f);
+
+            var innerImg = innerGo.AddComponent<Image>();
+            innerImg.sprite = _cardSprite;
+            innerImg.type = Image.Type.Sliced;
+            innerImg.color = TimberCampPalette.ParchmentCard;
+
+            // Headline
+            var headlineGo = new GameObject("WinnerHeadline");
+            headlineGo.transform.SetParent(innerRect, false);
+            var headRect = headlineGo.AddComponent<RectTransform>();
+            headRect.anchorMin = new Vector2(0f, 0.60f);
+            headRect.anchorMax = new Vector2(1f, 0.90f);
+            headRect.offsetMin = new Vector2(24f, 0f);
+            headRect.offsetMax = new Vector2(-24f, 0f);
+
+            _winnerHeadlineText = headlineGo.AddComponent<Text>();
+            _winnerHeadlineText.font = font;
+            _winnerHeadlineText.fontSize = 52;
+            _winnerHeadlineText.fontStyle = FontStyle.Bold;
+            _winnerHeadlineText.alignment = TextAnchor.MiddleCenter;
+            _winnerHeadlineText.color = InkDarkColor;
+            _winnerHeadlineText.text = "MATCH COMPLETE";
+
+            // Final scores
+            var scoresGo = new GameObject("FinalScores");
+            scoresGo.transform.SetParent(innerRect, false);
+            var scoresRect = scoresGo.AddComponent<RectTransform>();
+            scoresRect.anchorMin = new Vector2(0f, 0.36f);
+            scoresRect.anchorMax = new Vector2(1f, 0.58f);
+            scoresRect.offsetMin = new Vector2(24f, 0f);
+            scoresRect.offsetMax = new Vector2(-24f, 0f);
+
+            _winnerScoresText = scoresGo.AddComponent<Text>();
+            _winnerScoresText.font = font;
+            _winnerScoresText.fontSize = 34;
+            _winnerScoresText.fontStyle = FontStyle.Bold;
+            _winnerScoresText.alignment = TextAnchor.MiddleCenter;
+            _winnerScoresText.color = SubtleInkColor;
+
+            // Play Again button
+            var btnGo = new GameObject("PlayAgainButton");
+            btnGo.transform.SetParent(innerRect, false);
+            var btnRect = btnGo.AddComponent<RectTransform>();
+            btnRect.anchorMin = new Vector2(0.5f, 0.10f);
+            btnRect.anchorMax = new Vector2(0.5f, 0.10f);
+            btnRect.pivot = new Vector2(0.5f, 0f);
+            btnRect.anchoredPosition = Vector2.zero;
+            btnRect.sizeDelta = new Vector2(360f, 96f);
+
+            var btnImg = btnGo.AddComponent<Image>();
+            btnImg.sprite = _cardSprite;
+            btnImg.type = Image.Type.Sliced;
+            btnImg.color = TimberCampPalette.AmberGold;
+
+            var btn = btnGo.AddComponent<Button>();
+            btn.targetGraphic = btnImg;
+            btn.onClick.AddListener(HandlePlayAgainClicked);
+
+            var btnLabelGo = new GameObject("Label");
+            btnLabelGo.transform.SetParent(btnRect, false);
+            var btnLabelRect = btnLabelGo.AddComponent<RectTransform>();
+            btnLabelRect.anchorMin = Vector2.zero;
+            btnLabelRect.anchorMax = Vector2.one;
+            btnLabelRect.offsetMin = Vector2.zero;
+            btnLabelRect.offsetMax = Vector2.zero;
+
+            var btnText = btnLabelGo.AddComponent<Text>();
+            btnText.font = font;
+            btnText.fontSize = 34;
+            btnText.fontStyle = FontStyle.Bold;
+            btnText.alignment = TextAnchor.MiddleCenter;
+            btnText.color = InkDarkColor;
+            btnText.text = "PLAY AGAIN";
+
+            _winnerOverlayRoot.SetActive(false);
+        }
+
+        private static void EnsureEventSystem()
+        {
+            if (EventSystem.current != null)
+            {
+                return;
+            }
+
+            var esGo = new GameObject("EventSystem");
+            esGo.AddComponent<EventSystem>();
+#if ENABLE_INPUT_SYSTEM
+            esGo.AddComponent<InputSystemUIInputModule>();
+#else
+            esGo.AddComponent<StandaloneInputModule>();
+#endif
         }
 
         private void BuildPlayerCard(
@@ -472,6 +697,7 @@ namespace Match3PvP.UI
             if (_animationQueue != null)
             {
                 _animationQueue.OnTurnChanged -= HandleTurnChanged;
+                _animationQueue.OnMatchEnded -= HandleMatchEnded;
             }
 
             StopTweens();
@@ -486,6 +712,7 @@ namespace Match3PvP.UI
         {
             if (_p1ScoreTween.isAlive) _p1ScoreTween.Stop();
             if (_p2ScoreTween.isAlive) _p2ScoreTween.Stop();
+            if (_modalTween.isAlive) _modalTween.Stop();
         }
     }
 }

@@ -155,6 +155,11 @@ namespace Match3PvP.Core
         {
             var events = new List<BoardEvent>(8);
 
+            if (Turn.IsMatchOver)
+            {
+                return events;
+            }
+
             if (!IsInBounds(x1, y1) || !IsInBounds(x2, y2))
             {
                 return events;
@@ -228,7 +233,14 @@ namespace Match3PvP.Core
                 Turn.ActivePlayerIndex,
                 Turn.MovesRemaining,
                 Turn.P1Score,
-                Turn.P2Score));
+                Turn.P2Score,
+                Turn.CurrentRound,
+                Turn.TotalRounds));
+
+            if (Turn.IsMatchOver)
+            {
+                events.Add(new MatchEndedEvent(Turn.WinnerPlayerIndex, Turn.P1Score, Turn.P2Score));
+            }
 
             return events;
         }
@@ -261,6 +273,10 @@ namespace Match3PvP.Core
             hash ^= (uint)Turn.P1Score;
             hash *= fnvPrime;
             hash ^= (uint)Turn.P2Score;
+            hash *= fnvPrime;
+            hash ^= (uint)Turn.CurrentRound;
+            hash *= fnvPrime;
+            hash ^= Turn.IsMatchOver ? 1u : 0u;
             hash *= fnvPrime;
 
             return hash;

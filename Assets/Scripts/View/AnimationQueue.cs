@@ -32,6 +32,7 @@ namespace Match3PvP.View
 
         public bool IsAnimating => _isAnimating;
         public event Action<TurnChangedEvent> OnTurnChanged;
+        public event Action<MatchEndedEvent> OnMatchEnded;
 
         public void Initialize(BoardView boardView)
         {
@@ -99,6 +100,11 @@ namespace Match3PvP.View
 
                     case TurnChangedEvent turnChanged:
                         OnTurnChanged?.Invoke(turnChanged);
+                        PlayNextEvent();
+                        break;
+
+                    case MatchEndedEvent matchEnded:
+                        OnMatchEnded?.Invoke(matchEnded);
                         PlayNextEvent();
                         break;
 

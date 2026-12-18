@@ -48,6 +48,7 @@ namespace Match3PvP.View
         private Transform _cellsRoot;
         private Transform _tilesRoot;
         private Vector3 _boardVisualOffset;
+        private int _matchCounter;
 
         public BoardState BoardState => _boardState;
         public AnimationQueue AnimationQueue => _animationQueue;
@@ -124,12 +125,29 @@ namespace Match3PvP.View
         }
 
         /// <summary>
+        /// Starts a brand-new 3-round match using a fresh deterministic seed on the pooled tiles.
+        /// </summary>
+        public void RestartMatch()
+        {
+            if (_animationQueue != null)
+            {
+                _animationQueue.StopPlayback();
+            }
+
+            _matchCounter++;
+            int nextSeed = _useRandomSeed
+                ? System.Environment.TickCount + _matchCounter
+                : _seed + _matchCounter;
+            InitializeFromCore(new BoardState(nextSeed, isPvP: true));
+        }
+
+        /// <summary>
         /// Submits a player swap to Core/ and plays the resulting BoardEvent list via AnimationQueue.
-        /// Ignored while an animation sequence is already running.
+        /// Ignored while an animation sequence is already running or after the match has ended.
         /// </summary>
         public bool TrySubmitSwap(int x1, int y1, int x2, int y2)
         {
-            if (_boardState == null || IsAnimating)
+            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
             {
                 return false;
             }

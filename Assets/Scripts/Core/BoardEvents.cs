@@ -89,6 +89,32 @@ namespace Match3PvP.Core
         }
     }
 
+    public sealed class SpecialTriggeredEvent : BoardEvent
+    {
+        public int CascadeStep { get; }
+        public int X { get; }
+        public int Y { get; }
+        public TokenColor Color { get; }
+        public SpecialType Primary { get; }
+        public SpecialType Secondary { get; }
+
+        public SpecialTriggeredEvent(
+            int cascadeStep,
+            int x,
+            int y,
+            TokenColor color,
+            SpecialType primary,
+            SpecialType secondary = SpecialType.None)
+        {
+            CascadeStep = cascadeStep;
+            X = x;
+            Y = y;
+            Color = color;
+            Primary = primary;
+            Secondary = secondary;
+        }
+    }
+
     public sealed class SpecialForgedEvent : BoardEvent
     {
         public int CascadeStep { get; }

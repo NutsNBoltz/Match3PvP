@@ -289,7 +289,7 @@ namespace Match3PvP.Core
             const int cascadeStep = 1;
             var clearMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
             var detonatedMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
-            var chainQueue = new Queue<(int x, int y, SpecialType special)>(16);
+            var chainQueue = new Queue<(int x, int y, TokenColor color, SpecialType special)>(16);
 
             // Both combined specials are consumed and marked detonated so they do not double-fire.
             clearMask[x1, y1] = true;
@@ -297,9 +297,12 @@ namespace Match3PvP.Core
             detonatedMask[x1, y1] = true;
             detonatedMask[x2, y2] = true;
 
+            TokenColor anchorColor = _grid[x2, y2].Color;
+            events.Add(new SpecialTriggeredEvent(cascadeStep, x2, y2, anchorColor, a, b));
+
             // Anchor combined effect at the swap destination (x2, y2).
             ApplyComboPattern(x2, y2, a, b, clearMask, detonatedMask, chainQueue);
-            ProcessSpecialChainQueue(clearMask, detonatedMask, chainQueue);
+            ProcessSpecialChainQueue(cascadeStep, clearMask, detonatedMask, chainQueue, events);
 
             EmitClearAndGravityStep(cascadeStep, clearMask, forgedList: null, events);
         }
@@ -311,7 +314,7 @@ namespace Match3PvP.Core
             SpecialType b,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             // Normalize order so checks are symmetric.
             if ((int)a > (int)b)
@@ -380,7 +383,7 @@ namespace Match3PvP.Core
 
                 var clearMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
                 var detonatedMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
-                var chainQueue = new Queue<(int x, int y, SpecialType special)>(16);
+                var chainQueue = new Queue<(int x, int y, TokenColor color, SpecialType special)>(16);
                 var forgedList = new List<(int x, int y, TokenColor color, SpecialType special)>(4);
 
                 for (int i = 0; i < matchGroups.Count; i++)
@@ -404,7 +407,7 @@ namespace Match3PvP.Core
                 }
 
                 // Detonate any matched specials + chain reactions (cycle-safe via detonatedMask).
-                ProcessSpecialChainQueue(clearMask, detonatedMask, chainQueue);
+                ProcessSpecialChainQueue(cascadeStep, clearMask, detonatedMask, chainQueue, events);
 
                 EmitClearAndGravityStep(cascadeStep, clearMask, forgedList, events);
                 matchGroups = MatchDetector.FindMatchGroups(_grid);
@@ -492,13 +495,16 @@ namespace Match3PvP.Core
         }
 
         private void ProcessSpecialChainQueue(
+            int cascadeStep,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue,
+            List<BoardEvent> events)
         {
             while (chainQueue.Count > 0)
             {
-                (int sx, int sy, SpecialType special) = chainQueue.Dequeue();
+                (int sx, int sy, TokenColor color, SpecialType special) = chainQueue.Dequeue();
+                events.Add(new SpecialTriggeredEvent(cascadeStep, sx, sy, color, special));
                 ApplySingleSpecialEffect(sx, sy, special, clearMask, detonatedMask, chainQueue);
             }
         }
@@ -509,7 +515,7 @@ namespace Match3PvP.Core
             SpecialType special,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             switch (special)
             {
@@ -533,7 +539,7 @@ namespace Match3PvP.Core
             int y,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             if (!IsInBounds(x, y) || _grid[x, y].TileId == 0)
             {
@@ -546,7 +552,7 @@ namespace Match3PvP.Core
             if (special != SpecialType.None && !detonatedMask[x, y])
             {
                 detonatedMask[x, y] = true;
-                chainQueue.Enqueue((x, y, special));
+                chainQueue.Enqueue((x, y, _grid[x, y].Color, special));
             }
         }
 
@@ -554,7 +560,7 @@ namespace Match3PvP.Core
             int y,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             for (int x = 0; x < BoardConstants.BoardWidth; x++)
             {
@@ -566,7 +572,7 @@ namespace Match3PvP.Core
             int x,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             for (int y = 0; y < BoardConstants.BoardHeight; y++)
             {
@@ -579,7 +585,7 @@ namespace Match3PvP.Core
             int cy,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             for (int x = cx - 1; x <= cx + 1; x++)
             {
@@ -595,7 +601,7 @@ namespace Match3PvP.Core
             int cy,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             // Keep a full 4x4 window inside the 8x8 board even when triggered near an edge.
             int startX = Math.Max(0, Math.Min(BoardConstants.BoardWidth - 4, cx - 1));
@@ -614,7 +620,7 @@ namespace Match3PvP.Core
             int count,
             bool[,] clearMask,
             bool[,] detonatedMask,
-            Queue<(int x, int y, SpecialType special)> chainQueue)
+            Queue<(int x, int y, TokenColor color, SpecialType special)> chainQueue)
         {
             // Collect remaining uncleared candidates in canonical (x = 0..7, y = 0..7) order.
             var candidates = new List<(int x, int y)>(64);

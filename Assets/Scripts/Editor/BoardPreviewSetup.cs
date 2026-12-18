@@ -36,6 +36,7 @@ namespace Match3PvP.Editor
         private const string FrameAssetPath = "Assets/Art/Arenas/TimberCamp/BoardFrame_TimberCamp.png";
         private const string HighlightAssetPath = "Assets/Art/Arenas/TimberCamp/TileHighlight_Ring.png";
         private const string SolidSquareAssetPath = "Assets/Art/Arenas/TimberCamp/SolidSquare.png";
+        private const string ShockwaveRingAssetPath = "Assets/Art/Arenas/TimberCamp/ShockwaveRing.png";
         private const string HudCardAssetPath = "Assets/Art/Arenas/TimberCamp/HudCard_Rounded.png";
         private const string SilhouetteAssetPath = "Assets/Art/Arenas/TimberCamp/PlayerSilhouette.png";
         private const string MovePipAssetPath = "Assets/Art/Arenas/TimberCamp/MovePip_Circle.png";
@@ -83,6 +84,7 @@ namespace Match3PvP.Editor
             EnsureSpriteImport(FrameAssetPath, pixelsPerUnit: 512f);
             EnsureSpriteImport(HighlightAssetPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(SolidSquareAssetPath, pixelsPerUnit: 16f);
+            EnsureSpriteImport(ShockwaveRingAssetPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(HudCardAssetPath, pixelsPerUnit: 128f, border: new Vector4(24f, 24f, 24f, 24f));
             EnsureSpriteImport(SilhouetteAssetPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(MovePipAssetPath, pixelsPerUnit: 64f);
@@ -93,7 +95,14 @@ namespace Match3PvP.Editor
                 AssetDatabase.LoadAssetAtPath<Sprite>(FrameAssetPath);
             serialized.FindProperty("_tileHighlightSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(HighlightAssetPath);
+            serialized.FindProperty("_solidSquareSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(SolidSquareAssetPath);
+            serialized.FindProperty("_shockwaveRingSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(ShockwaveRingAssetPath);
+            serialized.FindProperty("_blastDiscSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(MovePipAssetPath);
             serialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
+            serialized.FindProperty("_useRandomSeed").boolValue = true;
             serialized.FindProperty("_showTokens").boolValue = true;
             serialized.FindProperty("_horizontalPaddingCells").floatValue = 0.45f;
             serialized.FindProperty("_verticalPaddingCells").floatValue = 1.50f;

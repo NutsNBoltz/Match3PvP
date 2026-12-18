@@ -22,7 +22,7 @@ namespace Match3PvP.View
 
         [Header("Board Initialization")]
         [SerializeField] private int _seed = 12345;
-        [SerializeField] private bool _useRandomSeed = false;
+        [SerializeField] private bool _useRandomSeed = true;
         [SerializeField] private bool _showTokens = true;
         [SerializeField] private bool _highContrastTokens = false;
 
@@ -34,6 +34,9 @@ namespace Match3PvP.View
         [SerializeField] private Sprite _cellSprite;
         [SerializeField] private Sprite _boardFrameSprite;
         [SerializeField] private Sprite _tileHighlightSprite;
+        [SerializeField] private Sprite _solidSquareSprite;
+        [SerializeField] private Sprite _shockwaveRingSprite;
+        [SerializeField] private Sprite _blastDiscSprite;
 
         [Header("Camera Framing")]
         [SerializeField] private Camera _targetCamera;
@@ -46,6 +49,7 @@ namespace Match3PvP.View
 
         private BoardState _boardState;
         private AnimationQueue _animationQueue;
+        private EffectsView _effectsView;
         private Transform _boardContentRoot;
         private Transform _cellsRoot;
         private Transform _tilesRoot;
@@ -54,6 +58,7 @@ namespace Match3PvP.View
 
         public BoardState BoardState => _boardState;
         public AnimationQueue AnimationQueue => _animationQueue;
+        public EffectsView EffectsView => _effectsView;
         public float CellWorldSize => CellSize;
         public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
         public bool IsAnimating => _animationQueue != null && _animationQueue.IsAnimating;
@@ -76,6 +81,13 @@ namespace Match3PvP.View
             BuildBoardVisuals();
             PrewarmTilePool(BoardConstants.BoardWidth * BoardConstants.BoardHeight + 24);
 
+            _effectsView = GetComponent<EffectsView>();
+            if (_effectsView == null)
+            {
+                _effectsView = gameObject.AddComponent<EffectsView>();
+            }
+            _effectsView.Initialize(this, _boardContentRoot, _solidSquareSprite, _shockwaveRingSprite, _blastDiscSprite);
+
             // Let MobileViewportFrame own camera framing when present on the same root.
             if (GetComponent<MobileViewportFrame>() == null)
             {
@@ -97,7 +109,7 @@ namespace Match3PvP.View
 
         private void Start()
         {
-            int activeSeed = _useRandomSeed ? System.Environment.TickCount : _seed;
+            int activeSeed = _useRandomSeed ? GenerateFreshSeed() : _seed;
             InitializeFromCore(new BoardState(activeSeed, isPvP: true));
         }
 
@@ -138,9 +150,15 @@ namespace Match3PvP.View
 
             _matchCounter++;
             int nextSeed = _useRandomSeed
-                ? System.Environment.TickCount + _matchCounter
+                ? GenerateFreshSeed()
                 : _seed + _matchCounter;
             InitializeFromCore(new BoardState(nextSeed, isPvP: true));
+        }
+
+        private static int GenerateFreshSeed()
+        {
+            // Seed is generated outside Core/ so BoardState remains 100% deterministic for any given seed.
+            return System.Guid.NewGuid().GetHashCode();
         }
 
         /// <summary>

@@ -29,6 +29,8 @@ namespace Match3PvP.View
         private int _eventIndex;
         private Sequence _activeSequence;
         private bool _isAnimating;
+        private readonly List<(int x, int y)> _activeSweepOrigins = new List<(int x, int y)>(4);
+        private readonly List<(int x, int y, TokenColor color)> _activeBoltTriggers = new List<(int x, int y, TokenColor color)>(4);
 
         public bool IsAnimating => _isAnimating;
         public event Action OnValidMoveStarted;
@@ -92,6 +94,10 @@ namespace Match3PvP.View
 
                     case InvalidSwapEvent invalidSwap:
                         PlayInvalidSwap(invalidSwap);
+                        break;
+
+                    case SpecialTriggeredEvent triggered:
+                        PlaySpecialTriggered(triggered);
                         break;
 
                     case ClearEvent clear:
@@ -223,15 +229,51 @@ namespace Match3PvP.View
                 .OnComplete(this, q => q.PlayNextEvent());
         }
 
+        private void PlaySpecialTriggered(SpecialTriggeredEvent e)
+        {
+            if (_boardView.EffectsView != null)
+            {
+                bool hasHorizontal = e.Primary == SpecialType.LineHorizontal || e.Secondary == SpecialType.LineHorizontal;
+                bool hasVertical = e.Primary == SpecialType.LineVertical || e.Secondary == SpecialType.LineVertical;
+                bool hasBomb = e.Primary == SpecialType.Bomb || e.Secondary == SpecialType.Bomb;
+                bool isDoubleBomb = e.Primary == SpecialType.Bomb && e.Secondary == SpecialType.Bomb;
+                bool hasBolt = e.Primary == SpecialType.Bolt || e.Secondary == SpecialType.Bolt;
+
+                if (hasHorizontal || hasVertical)
+                {
+                    _activeSweepOrigins.Add((e.X, e.Y));
+                    _boardView.EffectsView.PlayLineSweep(e.X, e.Y, e.Color, hasHorizontal, hasVertical);
+                }
+
+                if (hasBomb)
+                {
+                    _activeSweepOrigins.Add((e.X, e.Y));
+                    _boardView.EffectsView.PlayBombExplosion(e.X, e.Y, e.Color, isDoubleBomb);
+                }
+
+                if (hasBolt)
+                {
+                    _activeBoltTriggers.Add((e.X, e.Y, e.Color));
+                }
+            }
+
+            // Immediately proceed to ClearEvent so tile pops run in lockstep with beams, shockwaves, and bolt arcs!
+            PlayNextEvent();
+        }
+
         private void PlayClear(ClearEvent e)
         {
             IReadOnlyList<(int x, int y)> cells = e.Cells;
             if (cells == null || cells.Count == 0)
             {
+                _activeSweepOrigins.Clear();
+                _activeBoltTriggers.Clear();
                 PlayNextEvent();
                 return;
             }
 
+            bool hasSweepOrigin = _activeSweepOrigins.Count > 0;
+            bool hasBolt = _activeBoltTriggers.Count > 0;
             Sequence seq = Sequence.Create();
             bool anyAnimated = false;
 
@@ -245,7 +287,36 @@ namespace Match3PvP.View
                 }
 
                 tile.StopActiveTweens();
-                float delay = i * ClearStagger;
+
+                float delay;
+                if (hasBolt)
+                {
+                    // Rapid-fire crackling bolt strikes across all 12 (or 24) random targets.
+                    delay = Mathf.Min(i * 0.014f, 0.22f);
+                    (int bx, int by, TokenColor bColor) = _activeBoltTriggers[0];
+                    if ((cx != bx || cy != by) && _boardView.EffectsView != null)
+                    {
+                        _boardView.EffectsView.PlayBoltArc(bx, by, cx, cy, bColor, delay);
+                    }
+                }
+                else if (hasSweepOrigin)
+                {
+                    // Stagger tile pop by Manhattan distance from nearest line-sweep or bomb origin.
+                    int minDist = int.MaxValue;
+                    for (int s = 0; s < _activeSweepOrigins.Count; s++)
+                    {
+                        (int ox, int oy) = _activeSweepOrigins[s];
+                        int d = Mathf.Abs(cx - ox) + Mathf.Abs(cy - oy);
+                        if (d < minDist) minDist = d;
+                    }
+
+                    delay = minDist * 0.022f;
+                }
+                else
+                {
+                    delay = i * ClearStagger;
+                }
+
                 Sequence popSeq = Sequence.Create()
                     .Chain(Tween.Scale(tile.transform, tile.BaseScale * 1.12f, ClearSwellDuration, Ease.OutQuad, startDelay: delay))
                     .Chain(Tween.Scale(tile.transform, Vector3.zero, ClearPopDuration, Ease.InBack));
@@ -253,6 +324,9 @@ namespace Match3PvP.View
                 seq.Group(popSeq);
                 anyAnimated = true;
             }
+
+            _activeSweepOrigins.Clear();
+            _activeBoltTriggers.Clear();
 
             if (!anyAnimated)
             {
@@ -390,6 +464,8 @@ namespace Match3PvP.View
             _pendingEvents = null;
             _eventIndex = 0;
             _isAnimating = false;
+            _activeSweepOrigins.Clear();
+            _activeBoltTriggers.Clear();
         }
 
         public void StopPlayback()
@@ -402,6 +478,8 @@ namespace Match3PvP.View
             _pendingEvents = null;
             _eventIndex = 0;
             _isAnimating = false;
+            _activeSweepOrigins.Clear();
+            _activeBoltTriggers.Clear();
         }
 
         private void OnDisable()

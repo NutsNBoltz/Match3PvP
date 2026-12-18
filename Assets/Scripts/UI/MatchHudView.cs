@@ -24,6 +24,8 @@ namespace Match3PvP.UI
         private static readonly Color InkDarkColor = new Color32(0x1F, 0x28, 0x2B, 0xFF);
         private static readonly Color SubtleInkColor = new Color32(0x4A, 0x42, 0x3A, 0xFF);
         private static readonly Color SpentPipColor = new Color32(0x2D, 0x24, 0x1E, 0xFF);
+        private static readonly Color TimerWarningColor = new Color32(0xD9, 0x4B, 0x4B, 0xFF);
+        private static readonly Color TimerTrackColor = new Color32(0x2D, 0x24, 0x1E, 0xFF);
         private static readonly Color OverlayScrimColor = new Color32(0x11, 0x16, 0x18, 0xCC);
 
         [Header("References")]
@@ -48,6 +50,9 @@ namespace Match3PvP.UI
         private Text _p2ScoreText;
         private Text _turnLabelText;
         private Image[] _movePips;
+        private RectTransform _timerFillRect;
+        private Image _timerFillImage;
+        private Text _timerValueText;
 
         private GameObject _winnerOverlayRoot;
         private RectTransform _winnerModalRect;
@@ -57,6 +62,10 @@ namespace Match3PvP.UI
         private AnimationQueue _animationQueue;
         private int _lastP1Score = -1;
         private int _lastP2Score = -1;
+        private int _activePlayerIndex = -1;
+        private int _displayedMovesRemaining = BoardConstants.MovesPerTurn;
+        private float _turnTimeRemaining = BoardConstants.TurnDurationSeconds;
+        private bool _isMatchOver;
         private int _lastScreenW = -1;
         private int _lastScreenH = -1;
         private Rect _lastSafeArea;
@@ -64,7 +73,7 @@ namespace Match3PvP.UI
         private Tween _p1ScoreTween;
         private Tween _p2ScoreTween;
         private Tween _modalTween;
-        private Tween _pipBonusTween;
+        private Sequence _pipFlickerSequence;
         private bool _showBonusMoveTagNextUpdate;
 
         private void Awake()
@@ -86,6 +95,7 @@ namespace Match3PvP.UI
                 _animationQueue = _boardView.AnimationQueue;
                 if (_animationQueue != null)
                 {
+                    _animationQueue.OnValidMoveStarted += HandleValidMoveStarted;
                     _animationQueue.OnTurnChanged += HandleTurnChanged;
                     _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                     _animationQueue.OnMatchEnded += HandleMatchEnded;
@@ -104,6 +114,7 @@ namespace Match3PvP.UI
                     _animationQueue = _boardView.AnimationQueue;
                     if (_animationQueue != null)
                     {
+                        _animationQueue.OnValidMoveStarted += HandleValidMoveStarted;
                         _animationQueue.OnTurnChanged += HandleTurnChanged;
                         _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                         _animationQueue.OnMatchEnded += HandleMatchEnded;
@@ -114,6 +125,28 @@ namespace Match3PvP.UI
                 {
                     SyncFromTurnState(_boardView.BoardState.Turn, animate: false);
                 }
+            }
+        }
+
+        private void Update()
+        {
+            if (_isMatchOver || _boardView == null || _boardView.BoardState == null)
+            {
+                return;
+            }
+
+            // Only tick when the player is ready to move; pause while pieces swap, clear, fall, or cascade.
+            if (_boardView.IsAnimating)
+            {
+                return;
+            }
+
+            _turnTimeRemaining = Mathf.Max(0f, _turnTimeRemaining - Time.deltaTime);
+            UpdateTimerBarVisuals();
+
+            if (_turnTimeRemaining <= 0f)
+            {
+                _boardView.TriggerTurnTimeout();
             }
         }
 
@@ -132,10 +165,33 @@ namespace Match3PvP.UI
             HideWinnerOverlay();
             _lastP1Score = -1;
             _lastP2Score = -1;
+            _activePlayerIndex = -1;
+            _isMatchOver = false;
+            _turnTimeRemaining = BoardConstants.TurnDurationSeconds;
 
             if (boardState != null)
             {
                 SyncFromTurnState(boardState.Turn, animate: false);
+            }
+
+            UpdateTimerBarVisuals();
+        }
+
+        private void HandleValidMoveStarted()
+        {
+            if (_displayedMovesRemaining <= 0 || _movePips == null)
+            {
+                return;
+            }
+
+            _displayedMovesRemaining--;
+            int spentIndex = Mathf.Clamp(_displayedMovesRemaining, 0, _movePips.Length - 1);
+            Image spentPip = _movePips[spentIndex];
+            if (spentPip != null)
+            {
+                spentPip.color = SpentPipColor;
+                Tween.Scale(spentPip.rectTransform, new Vector3(0.78f, 0.78f, 1f), duration: 0.08f, ease: Ease.OutQuad)
+                    .Chain(Tween.Scale(spentPip.rectTransform, Vector3.one, duration: 0.08f, ease: Ease.OutQuad));
             }
         }
 
@@ -151,12 +207,13 @@ namespace Match3PvP.UI
             int pipIndex = Mathf.Clamp(e.MovesRemaining - 1, 0, (_movePips != null ? _movePips.Length - 1 : 0));
             if (_movePips != null && pipIndex < _movePips.Length && _movePips[pipIndex] != null)
             {
-                PunchTransform(_movePips[pipIndex].rectTransform, ref _pipBonusTween);
+                FlickerPipBackIn(_movePips[pipIndex]);
             }
         }
 
         private void HandleMatchEnded(MatchEndedEvent e)
         {
+            _isMatchOver = true;
             ShowWinnerOverlay(e.WinnerPlayerIndex, e.P1Score, e.P2Score);
         }
 
@@ -181,6 +238,16 @@ namespace Match3PvP.UI
             int totalRounds,
             bool animate)
         {
+            bool playerSwitched = _activePlayerIndex >= 0 && _activePlayerIndex != activePlayerIndex;
+            _activePlayerIndex = activePlayerIndex;
+            _displayedMovesRemaining = movesRemaining;
+
+            if (playerSwitched || !animate)
+            {
+                _turnTimeRemaining = BoardConstants.TurnDurationSeconds;
+                UpdateTimerBarVisuals();
+            }
+
             bool p1Active = activePlayerIndex == 0;
 
             if (_p1Border != null)
@@ -234,8 +301,57 @@ namespace Match3PvP.UI
                 {
                     if (_movePips[i] == null) continue;
                     bool lit = i < movesRemaining;
+                    if (_pipFlickerSequence.isAlive && i == movesRemaining - 1 && lit)
+                    {
+                        continue;
+                    }
+
                     _movePips[i].color = lit ? TimberCampPalette.AmberGold : SpentPipColor;
                 }
+            }
+        }
+
+        private void FlickerPipBackIn(Image pip)
+        {
+            if (pip == null)
+            {
+                return;
+            }
+
+            if (_pipFlickerSequence.isAlive)
+            {
+                _pipFlickerSequence.Stop();
+            }
+
+            pip.rectTransform.localScale = Vector3.one;
+            _pipFlickerSequence = Sequence.Create()
+                .Chain(Tween.Color(pip, TimberCampPalette.AmberGold, 0.06f))
+                .Chain(Tween.Color(pip, SpentPipColor, 0.055f))
+                .Chain(Tween.Color(pip, TimberCampPalette.AmberGold, 0.06f))
+                .Group(Tween.Scale(pip.rectTransform, new Vector3(1.32f, 1.32f, 1f), 0.09f, Ease.OutQuad))
+                .Chain(Tween.Scale(pip.rectTransform, Vector3.one, 0.10f, Ease.OutBack));
+        }
+
+        private void UpdateTimerBarVisuals()
+        {
+            float ratio = Mathf.Clamp01(_turnTimeRemaining / BoardConstants.TurnDurationSeconds);
+            bool isLow = _turnTimeRemaining <= 5f;
+
+            if (_timerFillRect != null)
+            {
+                _timerFillRect.anchorMax = new Vector2(ratio, 1f);
+            }
+
+            if (_timerFillImage != null)
+            {
+                _timerFillImage.color = isLow ? TimerWarningColor : TimberCampPalette.AmberGold;
+            }
+
+            if (_timerValueText != null)
+            {
+                int seconds = Mathf.CeilToInt(_turnTimeRemaining);
+                _timerValueText.text = $"{seconds}s";
+                _timerValueText.color = isLow ? TimerWarningColor : TimberCampPalette.ParchmentCard;
             }
         }
 
@@ -341,8 +457,8 @@ namespace Match3PvP.UI
             topRect.anchorMin = new Vector2(0f, 1f);
             topRect.anchorMax = new Vector2(1f, 1f);
             topRect.pivot = new Vector2(0.5f, 1f);
-            topRect.anchoredPosition = new Vector2(0f, -24f);
-            topRect.sizeDelta = new Vector2(-48f, 250f);
+            topRect.anchoredPosition = new Vector2(0f, -20f);
+            topRect.sizeDelta = new Vector2(-48f, 304f);
 
             // Row 1: Player 1 & Player 2 Cards
             var cardsRowGo = new GameObject("PlayerCardsRow");
@@ -438,6 +554,60 @@ namespace Match3PvP.UI
                 pipImg.preserveAspect = true;
                 _movePips[i] = pipImg;
             }
+
+            // Row 3: 20s Turn Timer Bar (between Move Pips and the 8x8 Grid)
+            var timerRowGo = new GameObject("TurnTimerBarRow");
+            timerRowGo.transform.SetParent(topRect, false);
+            var timerRowRect = timerRowGo.AddComponent<RectTransform>();
+            timerRowRect.anchorMin = new Vector2(0f, 1f);
+            timerRowRect.anchorMax = new Vector2(1f, 1f);
+            timerRowRect.pivot = new Vector2(0.5f, 1f);
+            timerRowRect.anchoredPosition = new Vector2(0f, -252f);
+            timerRowRect.sizeDelta = new Vector2(0f, 38f);
+
+            var trackGo = new GameObject("TimerTrack");
+            trackGo.transform.SetParent(timerRowRect, false);
+            var trackRect = trackGo.AddComponent<RectTransform>();
+            trackRect.anchorMin = new Vector2(0f, 0.5f);
+            trackRect.anchorMax = new Vector2(1f, 0.5f);
+            trackRect.pivot = new Vector2(0.5f, 0.5f);
+            trackRect.anchoredPosition = new Vector2(-36f, 0f);
+            trackRect.sizeDelta = new Vector2(-84f, 18f);
+
+            var trackImg = trackGo.AddComponent<Image>();
+            trackImg.sprite = _cardSprite;
+            trackImg.type = Image.Type.Sliced;
+            trackImg.color = TimerTrackColor;
+
+            var fillGo = new GameObject("TimerFill");
+            fillGo.transform.SetParent(trackRect, false);
+            _timerFillRect = fillGo.AddComponent<RectTransform>();
+            _timerFillRect.anchorMin = new Vector2(0f, 0f);
+            _timerFillRect.anchorMax = new Vector2(1f, 1f);
+            _timerFillRect.offsetMin = new Vector2(2f, 2f);
+            _timerFillRect.offsetMax = new Vector2(-2f, -2f);
+
+            _timerFillImage = fillGo.AddComponent<Image>();
+            _timerFillImage.sprite = _cardSprite;
+            _timerFillImage.type = Image.Type.Sliced;
+            _timerFillImage.color = TimberCampPalette.AmberGold;
+
+            var timerTextGo = new GameObject("TimerSeconds");
+            timerTextGo.transform.SetParent(timerRowRect, false);
+            var timerTextRect = timerTextGo.AddComponent<RectTransform>();
+            timerTextRect.anchorMin = new Vector2(1f, 0f);
+            timerTextRect.anchorMax = new Vector2(1f, 1f);
+            timerTextRect.pivot = new Vector2(1f, 0.5f);
+            timerTextRect.anchoredPosition = Vector2.zero;
+            timerTextRect.sizeDelta = new Vector2(72f, 0f);
+
+            _timerValueText = timerTextGo.AddComponent<Text>();
+            _timerValueText.font = font;
+            _timerValueText.fontSize = 24;
+            _timerValueText.fontStyle = FontStyle.Bold;
+            _timerValueText.alignment = TextAnchor.MiddleRight;
+            _timerValueText.color = TimberCampPalette.ParchmentCard;
+            _timerValueText.text = $"{BoardConstants.TurnDurationSeconds}s";
 
             BuildWinnerOverlay(font);
         }
@@ -716,6 +886,7 @@ namespace Match3PvP.UI
 
             if (_animationQueue != null)
             {
+                _animationQueue.OnValidMoveStarted -= HandleValidMoveStarted;
                 _animationQueue.OnTurnChanged -= HandleTurnChanged;
                 _animationQueue.OnBonusMoveGranted -= HandleBonusMoveGranted;
                 _animationQueue.OnMatchEnded -= HandleMatchEnded;
@@ -734,7 +905,7 @@ namespace Match3PvP.UI
             if (_p1ScoreTween.isAlive) _p1ScoreTween.Stop();
             if (_p2ScoreTween.isAlive) _p2ScoreTween.Stop();
             if (_modalTween.isAlive) _modalTween.Stop();
-            if (_pipBonusTween.isAlive) _pipBonusTween.Stop();
+            if (_pipFlickerSequence.isAlive) _pipFlickerSequence.Stop();
         }
     }
 }

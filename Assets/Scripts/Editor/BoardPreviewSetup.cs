@@ -88,9 +88,27 @@ namespace Match3PvP.Editor
             frameSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(mobileFrame);
 
+            AnimationQueue animQueue = boardGo.GetComponent<AnimationQueue>();
+            if (animQueue == null)
+            {
+                animQueue = boardGo.AddComponent<AnimationQueue>();
+            }
+
+            InputHandler inputHandler = boardGo.GetComponent<InputHandler>();
+            if (inputHandler == null)
+            {
+                inputHandler = boardGo.AddComponent<InputHandler>();
+            }
+
+            var inputSerialized = new SerializedObject(inputHandler);
+            inputSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            inputSerialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
+            inputSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(inputHandler);
+
             Selection.activeGameObject = boardGo;
 
-            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame wired cleanly. Press Play to preview.");
+            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame + AnimationQueue + InputHandler wired cleanly. Press Play to swipe & match!");
         }
 
         private static void EnsureSpriteImport(string assetPath, float pixelsPerUnit)

@@ -39,16 +39,20 @@ namespace Match3PvP.View
         [SerializeField] private float _verticalPaddingCells = 1.50f;
 
         private readonly Dictionary<int, TileView> _activeTilesById = new Dictionary<int, TileView>(64);
-        private readonly Stack<TileView> _tilePool = new Stack<TileView>(16);
+        private readonly TileView[,] _gridViews = new TileView[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+        private readonly Stack<TileView> _tilePool = new Stack<TileView>(24);
 
         private BoardState _boardState;
+        private AnimationQueue _animationQueue;
         private Transform _boardContentRoot;
         private Transform _cellsRoot;
         private Transform _tilesRoot;
         private Vector3 _boardVisualOffset;
 
         public BoardState BoardState => _boardState;
+        public float CellWorldSize => CellSize;
         public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
+        public bool IsAnimating => _animationQueue != null && _animationQueue.IsAnimating;
 
         private void Awake()
         {
@@ -57,8 +61,15 @@ namespace Match3PvP.View
                 _targetCamera = Camera.main;
             }
 
+            _animationQueue = GetComponent<AnimationQueue>();
+            if (_animationQueue == null)
+            {
+                _animationQueue = gameObject.AddComponent<AnimationQueue>();
+            }
+            _animationQueue.Initialize(this);
+
             BuildBoardVisuals();
-            PrewarmTilePool(BoardConstants.BoardWidth * BoardConstants.BoardHeight + 16);
+            PrewarmTilePool(BoardConstants.BoardWidth * BoardConstants.BoardHeight + 24);
 
             // Let MobileViewportFrame own camera framing when present on the same root.
             if (GetComponent<MobileViewportFrame>() == null)
@@ -105,6 +116,163 @@ namespace Match3PvP.View
                 {
                     SpawnTileView(snapshot[x, y], x, y);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Submits a player swap to Core/ and plays the resulting BoardEvent list via AnimationQueue.
+        /// Ignored while an animation sequence is already running.
+        /// </summary>
+        public bool TrySubmitSwap(int x1, int y1, int x2, int y2)
+        {
+            if (_boardState == null || IsAnimating)
+            {
+                return false;
+            }
+
+            List<BoardEvent> events = _boardState.TrySwap(x1, y1, x2, y2);
+            if (events.Count == 0)
+            {
+                return false;
+            }
+
+            _animationQueue.PlayEvents(events);
+            return true;
+        }
+
+        /// <summary>
+        /// Converts a world-space pointer position to canonical (x, y) grid coordinates.
+        /// Returns false if outside the 8x8 grid.
+        /// </summary>
+        public bool TryWorldToGrid(Vector3 worldPos, out int x, out int y)
+        {
+            Vector3 localPos = _boardContentRoot != null
+                ? _boardContentRoot.InverseTransformPoint(worldPos)
+                : transform.InverseTransformPoint(worldPos);
+
+            float halfWidth = (BoardConstants.BoardWidth - 1) * 0.5f * CellSize;
+            float halfHeight = (BoardConstants.BoardHeight - 1) * 0.5f * CellSize;
+
+            x = Mathf.RoundToInt((localPos.x + halfWidth) / CellSize);
+            y = Mathf.RoundToInt((localPos.y + halfHeight) / CellSize);
+
+            if (!BoardState.IsInBounds(x, y))
+            {
+                return false;
+            }
+
+            // Ensure pointer actually landed inside the cell bounds (not out on the wood frame).
+            Vector3 cellCenter = GridToLocalPosition(x, y);
+            return Mathf.Abs(localPos.x - cellCenter.x) <= CellSize * 0.5f
+                && Mathf.Abs(localPos.y - cellCenter.y) <= CellSize * 0.5f;
+        }
+
+        public TileView GetTileViewAt(int x, int y)
+        {
+            if (!BoardState.IsInBounds(x, y))
+            {
+                return null;
+            }
+
+            return _gridViews[x, y];
+        }
+
+        public TileView GetTileViewById(int tileId)
+        {
+            _activeTilesById.TryGetValue(tileId, out TileView view);
+            return view;
+        }
+
+        /// <summary>
+        /// Updates the visual grid lookup when two adjacent tiles swap places.
+        /// </summary>
+        public void SwapGridViews(int x1, int y1, int x2, int y2)
+        {
+            TileView a = _gridViews[x1, y1];
+            TileView b = _gridViews[x2, y2];
+            _gridViews[x1, y1] = b;
+            _gridViews[x2, y2] = a;
+
+            if (a != null) a.SetGridCoordinates(x2, y2);
+            if (b != null) b.SetGridCoordinates(x1, y1);
+        }
+
+        /// <summary>
+        /// Releases a cleared tile view back to the pool.
+        /// </summary>
+        public void ReleaseTileAt(int x, int y)
+        {
+            if (!BoardState.IsInBounds(x, y))
+            {
+                return;
+            }
+
+            TileView tileView = _gridViews[x, y];
+            if (tileView == null)
+            {
+                return;
+            }
+
+            _gridViews[x, y] = null;
+            _activeTilesById.Remove(tileView.TileId);
+            tileView.StopActiveTweens();
+            tileView.gameObject.SetActive(false);
+            _tilePool.Push(tileView);
+        }
+
+        /// <summary>
+        /// Moves an existing surviving tile view or spawns a pooled refill tile above the board
+        /// so AnimationQueue can drop it smoothly into (toX, toY).
+        /// </summary>
+        public TileView PrepareDropTileView(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)
+        {
+            TileView tileView;
+            if (fromY >= BoardConstants.BoardHeight)
+            {
+                tileView = _tilePool.Count > 0
+                    ? _tilePool.Pop()
+                    : CreateTileViewInstance(_activeTilesById.Count);
+
+                tileView.transform.localPosition = GridToLocalPosition(fromX, fromY);
+                tileView.Bind(new TileData(tileId, color), toX, toY, GetTokenSprite(color), _highContrastTokens);
+                _activeTilesById[tileId] = tileView;
+            }
+            else
+            {
+                if (!_activeTilesById.TryGetValue(tileId, out tileView) || tileView == null)
+                {
+                    tileView = _gridViews[fromX, fromY];
+                }
+
+                if (BoardState.IsInBounds(fromX, fromY) && _gridViews[fromX, fromY] == tileView)
+                {
+                    _gridViews[fromX, fromY] = null;
+                }
+
+                if (tileView != null)
+                {
+                    tileView.SetGridCoordinates(toX, toY);
+                }
+            }
+
+            if (tileView != null && BoardState.IsInBounds(toX, toY))
+            {
+                _gridViews[toX, toY] = tileView;
+            }
+
+            return tileView;
+        }
+
+        /// <summary>
+        /// Rebinds all 64 tiles after a deterministic deadlock reshuffle.
+        /// </summary>
+        public void ApplyReshuffleVisuals(IReadOnlyList<(int x, int y, int tileId, TokenColor color)> tiles)
+        {
+            ReleaseAllActiveTiles();
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                (int x, int y, int tileId, TokenColor color) = tiles[i];
+                SpawnTileView(new TileData(tileId, color), x, y);
             }
         }
 
@@ -288,6 +456,7 @@ namespace Match3PvP.View
             tileView.transform.localPosition = GridToLocalPosition(x, y);
             tileView.Bind(data, x, y, GetTokenSprite(data.Color), _highContrastTokens);
             _activeTilesById[data.TileId] = tileView;
+            _gridViews[x, y] = tileView;
         }
 
         private void ReleaseAllActiveTiles()
@@ -300,6 +469,7 @@ namespace Match3PvP.View
             }
 
             _activeTilesById.Clear();
+            System.Array.Clear(_gridViews, 0, _gridViews.Length);
         }
 
         private Sprite GetTokenSprite(TokenColor color)

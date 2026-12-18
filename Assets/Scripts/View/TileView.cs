@@ -129,10 +129,32 @@ namespace Match3PvP.View
             }
         }
 
+        public Vector3 BaseScale => _baseScale;
+
         public void SetGridCoordinates(int gridX, int gridY)
         {
             GridX = gridX;
             GridY = gridY;
+        }
+
+        public void SetSortingLifted(bool lifted)
+        {
+            if (_tokenRenderer != null)
+            {
+                _tokenRenderer.sortingOrder = lifted ? LiftedSortingOrder : BaseSortingOrder;
+            }
+        }
+
+        public void RebindSprite(TokenColor color, Sprite tokenSprite)
+        {
+            Color = color;
+            if (_tokenRenderer != null)
+            {
+                _tokenRenderer.sprite = tokenSprite;
+                _tokenRenderer.color = tokenSprite != null
+                    ? UnityEngine.Color.white
+                    : TimberCampPalette.GetTokenColor(color);
+            }
         }
 
         public void StopActiveTweens()

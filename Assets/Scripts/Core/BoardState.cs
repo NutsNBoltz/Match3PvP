@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Match3PvP.Core
 {
@@ -8,19 +9,49 @@ namespace Match3PvP.Core
     /// </summary>
     public sealed class BoardState
     {
+        private const int MaxCascadeSteps = 32;
+
         private readonly TileData[,] _grid = new TileData[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
         private readonly Random _rng;
         private int _nextTileId = 1;
 
         public int Seed { get; }
         public bool IsPvP { get; }
+        public TurnState Turn { get; }
 
-        public BoardState(int seed, bool isPvP = true)
+        public BoardState(int seed, bool isPvP = true, int startingPlayerIndex = 0)
         {
             Seed = seed;
             IsPvP = isPvP;
+            Turn = new TurnState(startingPlayerIndex);
             _rng = new Random(seed);
             InitializeBoard();
+        }
+
+        /// <summary>
+        /// Test-only / deterministic setup constructor for injecting a fixed 8x8 color layout.
+        /// </summary>
+        public BoardState(int seed, TokenColor[,] initialColors, bool isPvP = true, int startingPlayerIndex = 0)
+        {
+            if (initialColors == null
+                || initialColors.GetLength(0) != BoardConstants.BoardWidth
+                || initialColors.GetLength(1) != BoardConstants.BoardHeight)
+            {
+                throw new ArgumentException("Initial color layout must be 8x8.", nameof(initialColors));
+            }
+
+            Seed = seed;
+            IsPvP = isPvP;
+            Turn = new TurnState(startingPlayerIndex);
+            _rng = new Random(seed);
+
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                {
+                    _grid[x, y] = new TileData(_nextTileId++, initialColors[x, y]);
+                }
+            }
         }
 
         /// <summary>
@@ -117,7 +148,93 @@ namespace Match3PvP.Core
         }
 
         /// <summary>
-        /// Computes a deterministic 32-bit FNV-1a hash of the current grid for replay/sync checks.
+        /// Attempts an adjacent swap and resolves the full cascade synchronously into an ordered BoardEvent list.
+        /// Out-of-bounds or non-adjacent coordinates return an empty list without mutating state.
+        /// </summary>
+        public List<BoardEvent> TrySwap(int x1, int y1, int x2, int y2)
+        {
+            var events = new List<BoardEvent>(8);
+
+            if (!IsInBounds(x1, y1) || !IsInBounds(x2, y2))
+            {
+                return events;
+            }
+
+            int manhattan = Math.Abs(x1 - x2) + Math.Abs(y1 - y2);
+            if (manhattan != 1)
+            {
+                return events;
+            }
+
+            // Perform tentative swap.
+            SwapCells(x1, y1, x2, y2);
+
+            List<MatchGroup> matchGroups = MatchDetector.FindMatchGroups(_grid);
+            if (matchGroups.Count == 0)
+            {
+                // Invalid swap: restore board untouched and do NOT decrement moves.
+                SwapCells(x1, y1, x2, y2);
+                events.Add(new InvalidSwapEvent(x1, y1, x2, y2));
+                return events;
+            }
+
+            events.Add(new SwapEvent(x1, y1, x2, y2));
+
+            int cascadeStep = 0;
+            while (matchGroups.Count > 0 && cascadeStep < MaxCascadeSteps)
+            {
+                cascadeStep++;
+
+                List<(int x, int y)> clearedCells = MatchDetector.CollectDeduplicatedCells(matchGroups);
+                int pointsEarned = clearedCells.Count * BoardConstants.BasePointsPerTile * cascadeStep;
+                Turn.AddScore(pointsEarned);
+
+                for (int i = 0; i < clearedCells.Count; i++)
+                {
+                    (int cx, int cy) = clearedCells[i];
+                    _grid[cx, cy] = default; // TileId == 0 marks empty cell
+                }
+
+                events.Add(new ClearEvent(cascadeStep, pointsEarned, clearedCells));
+
+                List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)> dropMoves =
+                    CollapseAndRefill();
+                events.Add(new GravityDropEvent(cascadeStep, dropMoves));
+
+                matchGroups = MatchDetector.FindMatchGroups(_grid);
+            }
+
+            // Deadlock guard: ensure at least one legal swap exists before ending the move.
+            if (!HasAnyLegalSwap())
+            {
+                ReshuffleDeterministic();
+                var reshuffledTiles = new List<(int x, int y, int tileId, TokenColor color)>(
+                    BoardConstants.BoardWidth * BoardConstants.BoardHeight);
+
+                for (int x = 0; x < BoardConstants.BoardWidth; x++)
+                {
+                    for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                    {
+                        TileData tile = _grid[x, y];
+                        reshuffledTiles.Add((x, y, tile.TileId, tile.Color));
+                    }
+                }
+
+                events.Add(new BoardReshuffledEvent(reshuffledTiles));
+            }
+
+            Turn.ConsumeMove();
+            events.Add(new TurnChangedEvent(
+                Turn.ActivePlayerIndex,
+                Turn.MovesRemaining,
+                Turn.P1Score,
+                Turn.P2Score));
+
+            return events;
+        }
+
+        /// <summary>
+        /// Computes a deterministic 32-bit FNV-1a hash of the current grid and turn state for sync checks.
         /// </summary>
         public uint ComputeBoardHash()
         {
@@ -137,7 +254,79 @@ namespace Match3PvP.Core
                 }
             }
 
+            hash ^= (uint)Turn.ActivePlayerIndex;
+            hash *= fnvPrime;
+            hash ^= (uint)Turn.MovesRemaining;
+            hash *= fnvPrime;
+            hash ^= (uint)Turn.P1Score;
+            hash *= fnvPrime;
+            hash ^= (uint)Turn.P2Score;
+            hash *= fnvPrime;
+
             return hash;
+        }
+
+        private void SwapCells(int x1, int y1, int x2, int y2)
+        {
+            TileData temp = _grid[x1, y1];
+            _grid[x1, y1] = _grid[x2, y2];
+            _grid[x2, y2] = temp;
+        }
+
+        private List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)> CollapseAndRefill()
+        {
+            var moves = new List<(int fromX, int fromY, int toX, int toY, int tileId, TokenColor color)>(24);
+
+            // Strict canonical traversal: columns x = 0..7, rows y = 0..7.
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                int writeY = 0;
+
+                // 1. Drop surviving tiles downward preserving their TileId.
+                for (int readY = 0; readY < BoardConstants.BoardHeight; readY++)
+                {
+                    TileData tile = _grid[x, readY];
+                    if (tile.TileId == 0)
+                    {
+                        continue;
+                    }
+
+                    if (writeY != readY)
+                    {
+                        _grid[x, writeY] = tile;
+                        _grid[x, readY] = default;
+                        moves.Add((x, readY, x, writeY, tile.TileId, tile.Color));
+                    }
+
+                    writeY++;
+                }
+
+                // 2. Refill empty top slots from above the board (fromY = BoardHeight + spawnIndex).
+                int spawnIndex = 0;
+                for (int fillY = writeY; fillY < BoardConstants.BoardHeight; fillY++)
+                {
+                    TokenColor color = NextUniformColor();
+                    var spawned = new TileData(_nextTileId++, color);
+                    _grid[x, fillY] = spawned;
+
+                    int fromY = BoardConstants.BoardHeight + spawnIndex;
+                    spawnIndex++;
+                    moves.Add((x, fromY, x, fillY, spawned.TileId, spawned.Color));
+                }
+            }
+
+            return moves;
+        }
+
+        private TokenColor NextUniformColor()
+        {
+            // PvP fairness wall: strictly uniform across all 6 base colors.
+            return (TokenColor)_rng.Next(BoardConstants.ColorCount);
+        }
+
+        private void ReshuffleDeterministic()
+        {
+            InitializeBoard();
         }
 
         private void InitializeBoard()

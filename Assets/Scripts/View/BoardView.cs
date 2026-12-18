@@ -493,11 +493,6 @@ namespace Match3PvP.View
 
             var tokenRenderer = tileGo.AddComponent<SpriteRenderer>();
 
-            var badgeGo = new GameObject("SpecialBadge");
-            badgeGo.transform.SetParent(tileGo.transform, false);
-            badgeGo.transform.localScale = new Vector3(0.72f, 0.72f, 1f);
-            var specialBadgeRenderer = badgeGo.AddComponent<SpriteRenderer>();
-
             var highlightGo = new GameObject("HighlightRing");
             highlightGo.transform.SetParent(tileGo.transform, false);
             var highlightRenderer = highlightGo.AddComponent<SpriteRenderer>();
@@ -523,7 +518,7 @@ namespace Match3PvP.View
             }
 
             var tileView = tileGo.AddComponent<TileView>();
-            tileView.InitializeRenderers(tokenRenderer, specialBadgeRenderer, highlightRenderer, contrastRenderer, baseScale);
+            tileView.InitializeRenderers(tokenRenderer, highlightRenderer, contrastRenderer, baseScale);
             return tileView;
         }
 

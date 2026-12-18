@@ -13,13 +13,14 @@ namespace Match3PvP.View
         private const int BaseSortingOrder = 10;
         private const int LiftedSortingOrder = 15;
         private const float SelectedScaleMultiplier = 1.08f;
+        private const float DimmedBrightness = 0.72f;
 
         [SerializeField] private SpriteRenderer _tokenRenderer;
-        [SerializeField] private SpriteRenderer _specialBadgeRenderer;
         [SerializeField] private SpriteRenderer _highlightRenderer;
         [SerializeField] private SpriteRenderer _contrastBackdropRenderer;
 
         private Vector3 _baseScale = Vector3.one;
+        private Color _baseTokenTint = UnityEngine.Color.white;
         private Tween _scaleTween;
         private Tween _moveTween;
 
@@ -29,28 +30,23 @@ namespace Match3PvP.View
         public int GridX { get; private set; }
         public int GridY { get; private set; }
         public bool IsSelected { get; private set; }
+        public bool IsDimmed { get; private set; }
+        public Vector3 BaseScale => _baseScale;
 
         /// <summary>
         /// Programmatic initializer used when BoardView creates pooled TileViews at startup.
         /// </summary>
         public void InitializeRenderers(
             SpriteRenderer tokenRenderer,
-            SpriteRenderer specialBadgeRenderer,
             SpriteRenderer highlightRenderer,
             SpriteRenderer contrastBackdropRenderer,
             Vector3 baseScale)
         {
             _tokenRenderer = tokenRenderer;
-            _specialBadgeRenderer = specialBadgeRenderer;
             _highlightRenderer = highlightRenderer;
             _contrastBackdropRenderer = contrastBackdropRenderer;
             _baseScale = baseScale;
             transform.localScale = _baseScale;
-
-            if (_specialBadgeRenderer != null)
-            {
-                _specialBadgeRenderer.enabled = false;
-            }
 
             if (_highlightRenderer != null)
             {
@@ -65,8 +61,9 @@ namespace Match3PvP.View
 
         /// <summary>
         /// Binds this pooled view to a Core/ TileData snapshot and grid position.
+        /// Special pieces replace the base shape with a single grayscale-shaded special sprite tinted to TokenColor.
         /// </summary>
-        public void Bind(TileData data, int gridX, int gridY, Sprite tokenSprite, Sprite specialBadgeSprite, bool highContrast)
+        public void Bind(TileData data, int gridX, int gridY, Sprite tokenSprite, Sprite specialSprite, bool highContrast)
         {
             StopActiveTweens();
 
@@ -76,21 +73,21 @@ namespace Match3PvP.View
             GridX = gridX;
             GridY = gridY;
             IsSelected = false;
+            IsDimmed = false;
+
+            bool useSpecialSprite = data.Special != SpecialType.None && specialSprite != null;
+            Sprite activeSprite = useSpecialSprite ? specialSprite : tokenSprite;
+
+            // Normal sprites are pre-colored (white tint); grayscale special sprites are tinted to match TokenColor.
+            _baseTokenTint = (useSpecialSprite || activeSprite == null)
+                ? TimberCampPalette.GetTokenColor(data.Color)
+                : UnityEngine.Color.white;
 
             if (_tokenRenderer != null)
             {
-                _tokenRenderer.sprite = tokenSprite;
-                // Keep white tint when using pre-colored carved sprites; fall back to palette tint if sprite is missing.
-                _tokenRenderer.color = tokenSprite != null ? UnityEngine.Color.white : TimberCampPalette.GetTokenColor(data.Color);
+                _tokenRenderer.sprite = activeSprite;
+                _tokenRenderer.color = _baseTokenTint;
                 _tokenRenderer.sortingOrder = BaseSortingOrder;
-            }
-
-            if (_specialBadgeRenderer != null)
-            {
-                bool hasSpecial = data.Special != SpecialType.None && specialBadgeSprite != null;
-                _specialBadgeRenderer.sprite = specialBadgeSprite;
-                _specialBadgeRenderer.enabled = hasSpecial;
-                _specialBadgeRenderer.sortingOrder = BaseSortingOrder + 2;
             }
 
             if (_highlightRenderer != null)
@@ -105,6 +102,40 @@ namespace Match3PvP.View
         }
 
         /// <summary>
+        /// Shows or hides the crisp brass/amber selection ring (used on hover and drag/select).
+        /// </summary>
+        public void SetHighlightRing(bool visible)
+        {
+            if (_highlightRenderer != null)
+            {
+                _highlightRenderer.enabled = visible;
+            }
+        }
+
+        /// <summary>
+        /// Slightly dims non-matching neighbors during hover/drag to sharpen playable-state contrast.
+        /// </summary>
+        public void SetDimmed(bool dimmed)
+        {
+            if (IsDimmed == dimmed)
+            {
+                return;
+            }
+
+            IsDimmed = dimmed;
+            float factor = dimmed ? DimmedBrightness : 1f;
+
+            if (_tokenRenderer != null)
+            {
+                _tokenRenderer.color = new Color(
+                    _baseTokenTint.r * factor,
+                    _baseTokenTint.g * factor,
+                    _baseTokenTint.b * factor,
+                    _baseTokenTint.a);
+            }
+        }
+
+        /// <summary>
         /// Toggles selected/lifted state with a snappy, non-overlapping PrimeTween scale beat.
         /// </summary>
         public void SetSelected(bool selected)
@@ -115,16 +146,8 @@ namespace Match3PvP.View
             }
 
             IsSelected = selected;
-
-            if (_highlightRenderer != null)
-            {
-                _highlightRenderer.enabled = selected;
-            }
-
-            if (_tokenRenderer != null)
-            {
-                _tokenRenderer.sortingOrder = selected ? LiftedSortingOrder : BaseSortingOrder;
-            }
+            SetHighlightRing(selected);
+            SetSortingLifted(selected);
 
             if (_scaleTween.isAlive)
             {
@@ -147,8 +170,6 @@ namespace Match3PvP.View
             }
         }
 
-        public Vector3 BaseScale => _baseScale;
-
         public void SetGridCoordinates(int gridX, int gridY)
         {
             GridX = gridX;
@@ -160,23 +181,6 @@ namespace Match3PvP.View
             if (_tokenRenderer != null)
             {
                 _tokenRenderer.sortingOrder = lifted ? LiftedSortingOrder : BaseSortingOrder;
-            }
-
-            if (_specialBadgeRenderer != null)
-            {
-                _specialBadgeRenderer.sortingOrder = lifted ? LiftedSortingOrder + 2 : BaseSortingOrder + 2;
-            }
-        }
-
-        public void RebindSprite(TokenColor color, Sprite tokenSprite)
-        {
-            Color = color;
-            if (_tokenRenderer != null)
-            {
-                _tokenRenderer.sprite = tokenSprite;
-                _tokenRenderer.color = tokenSprite != null
-                    ? UnityEngine.Color.white
-                    : TimberCampPalette.GetTokenColor(color);
             }
         }
 

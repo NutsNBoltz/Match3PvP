@@ -34,7 +34,7 @@
 | `ColorCount` | `6` | Slice 0 base colors only; no Wilds or blockers. |
 | `MovesPerTurn` | `5` | Decrements **only** on valid swaps that produce ≥ 1 match. |
 | `IsPvP` | `bool` (match config) | When `true`, RNG refills and reshuffles are strictly uniform and un-rigged. Weighted drops or rubber-banding are forbidden when `IsPvP == true`. |
-| `BasePointsPerTile` | `10` | Pure integer scoring; see Section 2.3 for cascade multiplier. |
+| `BasePointsPerTile` | `1` | Pure integer scoring: `1 token = 1 pt` (`pointsEarned = cells.Count * BasePointsPerTile`). |
 
 ```csharp
 public enum TokenColor : byte
@@ -69,7 +69,7 @@ public enum TokenColor : byte
 - **Out-of-bounds & non-adjacent guards:** If `(x1, y1)` or `(x2, y2)` is outside `[0, BoardWidth - 1] × [0, BoardHeight - 1]`, or if `Math.Abs(x1 - x2) + Math.Abs(y1 - y2) != 1`, `Core/` rejects the request immediately, mutates nothing, and returns an empty `List<BoardEvent>` (no exception thrown on bad UI/network input).
 - **Initial board spawn:** Generated column-by-column (`x = 0..7`), bottom-to-top (`y = 0..7`) using a single `System.Random(seed)`. Must guarantee **zero** pre-existing 3-in-a-row matches and **at least one** legal swap.
 - **L / T / Cross match deduplication:** Horizontal and vertical runs of length ≥ 3 detected in the same cascade step are merged into a single deduplicated cell list before clearing and scoring—no tile is ever cleared or scored twice in one step.
-- **Cascade scoring:** Deterministic integer math: `pointsEarned = cells.Count * BasePointsPerTile * cascadeStep` (where `cascadeStep = 1` for the initial match, `2` for the first cascade, etc.). Points credit the `activePlayerIndex` who initiated the swap.
+- **Scoring:** Deterministic integer math: `pointsEarned = cells.Count * BasePointsPerTile` (`1 token = 1 pt`). Points credit the `activePlayerIndex` who initiated the swap.
 - **Deterministic traversal:** Never iterate unordered `HashSet<T>` or `Dictionary<K, V>` when consuming `System.Random` or building `BoardEvent` lists. Always traverse columns `x = 0..7` and rows `y = 0..7`.
 - **Deadlock (zero-moves) reshuffle:** After every cascade settles, `Core/` checks for at least one legal adjacent swap. If none exist, `Core/` reshuffles tile colors deterministically with the match's `System.Random` until there are zero 3-matches and ≥ 1 legal swap (with a bounded retry cap + deterministic constructive fallback so an infinite loop is mathematically impossible), then emits `BoardReshuffledEvent`.
 - **No mid-turn mutation from `View/`:** `View/` never writes to `BoardState` or `TurnState`. All visual state is a pure projection of the initial board snapshot plus the ordered `BoardEvent` stream.

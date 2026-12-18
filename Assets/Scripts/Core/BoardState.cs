@@ -186,7 +186,7 @@ namespace Match3PvP.Core
                 cascadeStep++;
 
                 List<(int x, int y)> clearedCells = MatchDetector.CollectDeduplicatedCells(matchGroups);
-                int pointsEarned = clearedCells.Count * BoardConstants.BasePointsPerTile * cascadeStep;
+                int pointsEarned = clearedCells.Count * BoardConstants.BasePointsPerTile;
                 Turn.AddScore(pointsEarned);
 
                 for (int i = 0; i < clearedCells.Count; i++)

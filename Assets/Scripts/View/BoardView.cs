@@ -50,9 +50,11 @@ namespace Match3PvP.View
         private Vector3 _boardVisualOffset;
 
         public BoardState BoardState => _boardState;
+        public AnimationQueue AnimationQueue => _animationQueue;
         public float CellWorldSize => CellSize;
         public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
         public bool IsAnimating => _animationQueue != null && _animationQueue.IsAnimating;
+        public event System.Action<BoardState> OnBoardInitialized;
 
         private void Awake()
         {
@@ -117,6 +119,8 @@ namespace Match3PvP.View
                     SpawnTileView(snapshot[x, y], x, y);
                 }
             }
+
+            OnBoardInitialized?.Invoke(_boardState);
         }
 
         /// <summary>

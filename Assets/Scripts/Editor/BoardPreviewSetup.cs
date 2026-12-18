@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using Match3PvP.Core;
+using Match3PvP.UI;
 using Match3PvP.View;
 using UnityEditor;
 using UnityEngine;
@@ -26,6 +27,9 @@ namespace Match3PvP.Editor
         private const string FrameAssetPath = "Assets/Art/Arenas/TimberCamp/BoardFrame_TimberCamp.png";
         private const string HighlightAssetPath = "Assets/Art/Arenas/TimberCamp/TileHighlight_Ring.png";
         private const string SolidSquareAssetPath = "Assets/Art/Arenas/TimberCamp/SolidSquare.png";
+        private const string HudCardAssetPath = "Assets/Art/Arenas/TimberCamp/HudCard_Rounded.png";
+        private const string SilhouetteAssetPath = "Assets/Art/Arenas/TimberCamp/PlayerSilhouette.png";
+        private const string MovePipAssetPath = "Assets/Art/Arenas/TimberCamp/MovePip_Circle.png";
 
         [MenuItem("Match3PvP/Setup Timber Camp 8x8 Board in Current Scene")]
         public static void SetupBoardInScene()
@@ -57,6 +61,9 @@ namespace Match3PvP.Editor
             EnsureSpriteImport(FrameAssetPath, pixelsPerUnit: 512f);
             EnsureSpriteImport(HighlightAssetPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(SolidSquareAssetPath, pixelsPerUnit: 16f);
+            EnsureSpriteImport(HudCardAssetPath, pixelsPerUnit: 128f, border: new Vector4(24f, 24f, 24f, 24f));
+            EnsureSpriteImport(SilhouetteAssetPath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(MovePipAssetPath, pixelsPerUnit: 64f);
 
             serialized.FindProperty("_cellSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(CellAssetPath);
@@ -106,12 +113,29 @@ namespace Match3PvP.Editor
             inputSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(inputHandler);
 
+            MatchHudView hudView = Object.FindAnyObjectByType<MatchHudView>();
+            if (hudView == null)
+            {
+                hudView = boardGo.AddComponent<MatchHudView>();
+            }
+
+            var hudSerialized = new SerializedObject(hudView);
+            hudSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            hudSerialized.FindProperty("_cardSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
+            hudSerialized.FindProperty("_silhouetteSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(SilhouetteAssetPath);
+            hudSerialized.FindProperty("_pipSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(MovePipAssetPath);
+            hudSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(hudView);
+
             Selection.activeGameObject = boardGo;
 
-            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame + AnimationQueue + InputHandler wired cleanly. Press Play to swipe & match!");
+            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame + AnimationQueue + InputHandler + MatchHudView wired cleanly. Press Play!");
         }
 
-        private static void EnsureSpriteImport(string assetPath, float pixelsPerUnit)
+        private static void EnsureSpriteImport(string assetPath, float pixelsPerUnit, Vector4 border = default)
         {
             var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
             if (importer == null)
@@ -135,6 +159,12 @@ namespace Match3PvP.Editor
             if (!Mathf.Approximately(importer.spritePixelsPerUnit, pixelsPerUnit))
             {
                 importer.spritePixelsPerUnit = pixelsPerUnit;
+                dirty = true;
+            }
+
+            if (importer.spriteBorder != border)
+            {
+                importer.spriteBorder = border;
                 dirty = true;
             }
 

@@ -9,7 +9,7 @@ namespace Match3PvP.Core
         public const int BoardHeight = 8;
         public const int ColorCount = 6;
         public const int MovesPerTurn = 5;
-        public const int BasePointsPerTile = 10;
+        public const int BasePointsPerTile = 1;
     }
 
     /// <summary>

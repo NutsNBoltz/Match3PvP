@@ -19,11 +19,14 @@ namespace Match3PvP.UI
     public sealed class MatchHudView : MonoBehaviour
     {
         private static readonly Color InactiveBorderColor = new Color32(0x36, 0x42, 0x47, 0xFF);
-        private static readonly Color P1AvatarColor = new Color32(0x4E, 0xA3, 0xE8, 0xFF);
-        private static readonly Color P2AvatarColor = new Color32(0xE6, 0x7E, 0x3A, 0xFF);
+        private static readonly Color P1Color = new Color32(0x4E, 0xA3, 0xE8, 0xFF); // River Blue
+        private static readonly Color P2Color = new Color32(0xD9, 0x4B, 0x4B, 0xFF); // Signal Red
         private static readonly Color InkDarkColor = new Color32(0x1F, 0x28, 0x2B, 0xFF);
         private static readonly Color SubtleInkColor = new Color32(0x4A, 0x42, 0x3A, 0xFF);
-        private static readonly Color SpentPipColor = new Color32(0x2D, 0x24, 0x1E, 0xFF);
+        private static readonly Color SpentPipColor = new Color32(0x23, 0x1B, 0x16, 0xFF);
+        private static readonly Color PipSocketRimColor = new Color32(0x8C, 0x6A, 0x38, 0xFF);
+        private static readonly Color WarmFlashColor = new Color32(0xFF, 0xF7, 0xE6, 0xFF);
+        private static readonly Color BannerBgColor = new Color32(0x1A, 0x14, 0x10, 0xD8);
         private static readonly Color TimerWarningColor = new Color32(0xD9, 0x4B, 0x4B, 0xFF);
         private static readonly Color TimerTrackColor = new Color32(0x2D, 0x24, 0x1E, 0xFF);
         private static readonly Color OverlayScrimColor = new Color32(0x11, 0x16, 0x18, 0xCC);
@@ -50,9 +53,15 @@ namespace Match3PvP.UI
         private Text _p2ScoreText;
         private Text _turnLabelText;
         private Image[] _movePips;
+        private Image[] _movePipRings;
         private RectTransform _timerFillRect;
         private Image _timerFillImage;
         private Text _timerValueText;
+
+        private RectTransform _extraMoveBannerRect;
+        private CanvasGroup _extraMoveCanvasGroup;
+        private Image _extraMoveBorderImage;
+        private Text _extraMoveText;
 
         private GameObject _winnerOverlayRoot;
         private RectTransform _winnerModalRect;
@@ -74,6 +83,7 @@ namespace Match3PvP.UI
         private Tween _p2ScoreTween;
         private Tween _modalTween;
         private Sequence _pipFlickerSequence;
+        private Sequence _extraMoveBannerSequence;
         private bool _showBonusMoveTagNextUpdate;
 
         private void Awake()
@@ -163,6 +173,7 @@ namespace Match3PvP.UI
         private void HandleBoardInitialized(BoardState boardState)
         {
             HideWinnerOverlay();
+            HideExtraMoveBanner();
             _lastP1Score = -1;
             _lastP2Score = -1;
             _activePlayerIndex = -1;
@@ -190,8 +201,7 @@ namespace Match3PvP.UI
             if (spentPip != null)
             {
                 spentPip.color = SpentPipColor;
-                Tween.Scale(spentPip.rectTransform, new Vector3(0.78f, 0.78f, 1f), duration: 0.08f, ease: Ease.OutQuad)
-                    .Chain(Tween.Scale(spentPip.rectTransform, Vector3.one, duration: 0.08f, ease: Ease.OutQuad));
+                Tween.Scale(spentPip.rectTransform, new Vector3(0.45f, 0.45f, 1f), duration: 0.11f, ease: Ease.InBack);
             }
         }
 
@@ -207,8 +217,11 @@ namespace Match3PvP.UI
             int pipIndex = Mathf.Clamp(e.MovesRemaining - 1, 0, (_movePips != null ? _movePips.Length - 1 : 0));
             if (_movePips != null && pipIndex < _movePips.Length && _movePips[pipIndex] != null)
             {
-                FlickerPipBackIn(_movePips[pipIndex]);
+                Image pulseRing = (_movePipRings != null && pipIndex < _movePipRings.Length) ? _movePipRings[pipIndex] : null;
+                FlickerPipBackIn(_movePips[pipIndex], pulseRing);
             }
+
+            PlayExtraMoveBanner();
         }
 
         private void HandleMatchEnded(MatchEndedEvent e)
@@ -242,22 +255,29 @@ namespace Match3PvP.UI
             _activePlayerIndex = activePlayerIndex;
             _displayedMovesRemaining = movesRemaining;
 
+            bool p1Active = activePlayerIndex == 0;
+            Color activePlayerColor = GetActivePlayerColor();
+
             if (playerSwitched || !animate)
             {
                 _turnTimeRemaining = BoardConstants.TurnDurationSeconds;
                 UpdateTimerBarVisuals();
             }
 
-            bool p1Active = activePlayerIndex == 0;
+            if (playerSwitched && animate && !_isMatchOver)
+            {
+                string nextName = p1Active ? _player1Name : _player2Name;
+                PlayCenterBanner($"{nextName.ToUpperInvariant()}'S TURN!", activePlayerColor, holdDuration: 0.42f);
+            }
 
             if (_p1Border != null)
             {
-                _p1Border.color = p1Active ? TimberCampPalette.AmberGold : InactiveBorderColor;
+                _p1Border.color = p1Active ? P1Color : InactiveBorderColor;
             }
 
             if (_p2Border != null)
             {
-                _p2Border.color = !p1Active ? TimberCampPalette.AmberGold : InactiveBorderColor;
+                _p2Border.color = !p1Active ? P2Color : InactiveBorderColor;
             }
 
             if (_p1Group != null) _p1Group.alpha = p1Active ? 1f : 0.78f;
@@ -306,12 +326,26 @@ namespace Match3PvP.UI
                         continue;
                     }
 
-                    _movePips[i].color = lit ? TimberCampPalette.AmberGold : SpentPipColor;
+                    _movePips[i].color = lit ? activePlayerColor : SpentPipColor;
+                    if (playerSwitched && lit && animate)
+                    {
+                        _movePips[i].rectTransform.localScale = new Vector3(0.45f, 0.45f, 1f);
+                        Tween.Scale(_movePips[i].rectTransform, Vector3.one, duration: 0.16f, ease: Ease.OutBack, startDelay: i * 0.03f);
+                    }
+                    else
+                    {
+                        _movePips[i].rectTransform.localScale = lit ? Vector3.one : new Vector3(0.45f, 0.45f, 1f);
+                    }
                 }
             }
         }
 
-        private void FlickerPipBackIn(Image pip)
+        private Color GetActivePlayerColor()
+        {
+            return _activePlayerIndex == 1 ? P2Color : P1Color;
+        }
+
+        private void FlickerPipBackIn(Image pip, Image pulseRing)
         {
             if (pip == null)
             {
@@ -323,19 +357,98 @@ namespace Match3PvP.UI
                 _pipFlickerSequence.Stop();
             }
 
-            pip.rectTransform.localScale = Vector3.one;
-            _pipFlickerSequence = Sequence.Create()
-                .Chain(Tween.Color(pip, TimberCampPalette.AmberGold, 0.06f))
-                .Chain(Tween.Color(pip, SpentPipColor, 0.055f))
-                .Chain(Tween.Color(pip, TimberCampPalette.AmberGold, 0.06f))
-                .Group(Tween.Scale(pip.rectTransform, new Vector3(1.32f, 1.32f, 1f), 0.09f, Ease.OutQuad))
-                .Chain(Tween.Scale(pip.rectTransform, Vector3.one, 0.10f, Ease.OutBack));
+            Color playerColor = GetActivePlayerColor();
+            pip.rectTransform.localScale = new Vector3(0.45f, 0.45f, 1f);
+            Sequence seq = Sequence.Create()
+                .Chain(Tween.Color(pip, WarmFlashColor, 0.055f))
+                .Group(Tween.Scale(pip.rectTransform, new Vector3(1.55f, 1.55f, 1f), 0.11f, Ease.OutQuad))
+                .Chain(Tween.Color(pip, SpentPipColor, 0.045f))
+                .Chain(Tween.Color(pip, WarmFlashColor, 0.055f))
+                .Chain(Tween.Color(pip, playerColor, 0.09f))
+                .Group(Tween.Scale(pip.rectTransform, Vector3.one, 0.16f, Ease.OutBack));
+
+            if (pulseRing != null)
+            {
+                pulseRing.gameObject.SetActive(true);
+                pulseRing.rectTransform.localScale = new Vector3(0.8f, 0.8f, 1f);
+                pulseRing.color = new Color(WarmFlashColor.r, WarmFlashColor.g, WarmFlashColor.b, 0.95f);
+
+                seq.Group(Tween.Scale(pulseRing.rectTransform, new Vector3(2.35f, 2.35f, 1f), 0.34f, Ease.OutQuad))
+                    .Group(Tween.Color(pulseRing, new Color(playerColor.r, playerColor.g, playerColor.b, 0f), 0.34f, Ease.InQuad));
+            }
+
+            _pipFlickerSequence = seq;
+        }
+
+        private void PlayExtraMoveBanner()
+        {
+            PlayCenterBanner("EXTRA MOVE!", TimberCampPalette.AmberGold, holdDuration: 0.28f);
+        }
+
+        private void PlayCenterBanner(string message, Color accentColor, float holdDuration)
+        {
+            if (_extraMoveBannerRect == null || _extraMoveCanvasGroup == null)
+            {
+                return;
+            }
+
+            if (_extraMoveBannerSequence.isAlive)
+            {
+                _extraMoveBannerSequence.Stop();
+            }
+
+            _extraMoveBannerRect.gameObject.SetActive(true);
+            _extraMoveBannerRect.anchoredPosition = new Vector2(0f, -24f);
+            _extraMoveBannerRect.localScale = new Vector3(0.35f, 0.35f, 1f);
+            _extraMoveBannerRect.localRotation = Quaternion.Euler(0f, 0f, -3.5f);
+            _extraMoveCanvasGroup.alpha = 0f;
+
+            if (_extraMoveBorderImage != null)
+            {
+                _extraMoveBorderImage.color = accentColor;
+            }
+
+            if (_extraMoveText != null)
+            {
+                _extraMoveText.text = message;
+                _extraMoveText.color = WarmFlashColor;
+            }
+
+            Sequence seq = Sequence.Create()
+                .Group(Tween.Alpha(_extraMoveCanvasGroup, 1f, 0.12f, Ease.OutQuad))
+                .Group(Tween.UIAnchoredPositionY(_extraMoveBannerRect, 8f, 0.18f, Ease.OutBack))
+                .Group(Tween.Scale(_extraMoveBannerRect, new Vector3(1.14f, 1.14f, 1f), 0.16f, Ease.OutBack))
+                .Group(Tween.LocalRotation(_extraMoveBannerRect, Quaternion.Euler(0f, 0f, 2f), 0.16f, Ease.OutQuad))
+                .Chain(Tween.Scale(_extraMoveBannerRect, Vector3.one, 0.10f, Ease.OutQuad))
+                .Group(Tween.LocalRotation(_extraMoveBannerRect, Quaternion.identity, 0.10f, Ease.OutQuad));
+
+            if (_extraMoveText != null)
+            {
+                seq.Group(Tween.Color(_extraMoveText, accentColor, 0.14f));
+            }
+
+            seq.ChainDelay(holdDuration)
+                .Chain(Tween.UIAnchoredPositionY(_extraMoveBannerRect, 48f, 0.24f, Ease.InQuad))
+                .Group(Tween.Scale(_extraMoveBannerRect, new Vector3(1.06f, 1.06f, 1f), 0.24f, Ease.InQuad))
+                .Group(Tween.Alpha(_extraMoveCanvasGroup, 0f, 0.22f, Ease.InQuad))
+                .OnComplete(this, hud => hud.HideExtraMoveBanner());
+
+            _extraMoveBannerSequence = seq;
+        }
+
+        private void HideExtraMoveBanner()
+        {
+            if (_extraMoveBannerRect != null)
+            {
+                _extraMoveBannerRect.gameObject.SetActive(false);
+            }
         }
 
         private void UpdateTimerBarVisuals()
         {
             float ratio = Mathf.Clamp01(_turnTimeRemaining / BoardConstants.TurnDurationSeconds);
-            bool isLow = _turnTimeRemaining <= 5f;
+            bool isLow = _turnTimeRemaining <= 5f && _turnTimeRemaining > 0f;
+            Color playerColor = GetActivePlayerColor();
 
             if (_timerFillRect != null)
             {
@@ -344,14 +457,31 @@ namespace Match3PvP.UI
 
             if (_timerFillImage != null)
             {
-                _timerFillImage.color = isLow ? TimerWarningColor : TimberCampPalette.AmberGold;
+                if (isLow)
+                {
+                    // Distinct crisp flicker between active player's color and bright warm ivory when <= 5s remain.
+                    float flicker = Mathf.PingPong(Time.unscaledTime * 8f, 1f);
+                    _timerFillImage.color = Color.Lerp(playerColor, WarmFlashColor, flicker * 0.85f);
+                }
+                else
+                {
+                    _timerFillImage.color = playerColor;
+                }
             }
 
             if (_timerValueText != null)
             {
                 int seconds = Mathf.CeilToInt(_turnTimeRemaining);
                 _timerValueText.text = $"{seconds}s";
-                _timerValueText.color = isLow ? TimerWarningColor : TimberCampPalette.ParchmentCard;
+                if (isLow)
+                {
+                    float flicker = Mathf.PingPong(Time.unscaledTime * 8f, 1f);
+                    _timerValueText.color = Color.Lerp(TimerWarningColor, WarmFlashColor, flicker * 0.75f);
+                }
+                else
+                {
+                    _timerValueText.color = TimberCampPalette.ParchmentCard;
+                }
             }
         }
 
@@ -481,7 +611,7 @@ namespace Match3PvP.UI
                 cardsRect,
                 "Player1Card",
                 _player1Name,
-                P1AvatarColor,
+                P1Color,
                 font,
                 out _p1Group,
                 out _p1Border,
@@ -491,7 +621,7 @@ namespace Match3PvP.UI
                 cardsRect,
                 "Player2Card",
                 _player2Name,
-                P2AvatarColor,
+                P2Color,
                 font,
                 out _p2Group,
                 out _p2Border,
@@ -533,7 +663,7 @@ namespace Match3PvP.UI
             pipsRect.sizeDelta = new Vector2(220f, 34f);
 
             var pipsLayout = pipsContainerGo.AddComponent<HorizontalLayoutGroup>();
-            pipsLayout.spacing = 16f;
+            pipsLayout.spacing = 18f;
             pipsLayout.childAlignment = TextAnchor.MiddleCenter;
             pipsLayout.childControlWidth = false;
             pipsLayout.childControlHeight = false;
@@ -541,18 +671,63 @@ namespace Match3PvP.UI
             pipsLayout.childForceExpandHeight = false;
 
             _movePips = new Image[BoardConstants.MovesPerTurn];
+            _movePipRings = new Image[BoardConstants.MovesPerTurn];
             for (int i = 0; i < BoardConstants.MovesPerTurn; i++)
             {
+                // Recessed brass-rimmed socket for each tactile move pip
+                var socketGo = new GameObject($"MovePipSocket_{i}");
+                socketGo.transform.SetParent(pipsRect, false);
+                var socketRect = socketGo.AddComponent<RectTransform>();
+                socketRect.sizeDelta = new Vector2(36f, 36f);
+
+                var rimImg = socketGo.AddComponent<Image>();
+                rimImg.sprite = _pipSprite;
+                rimImg.color = PipSocketRimColor;
+                rimImg.preserveAspect = true;
+
+                var wellGo = new GameObject("Well");
+                wellGo.transform.SetParent(socketRect, false);
+                var wellRect = wellGo.AddComponent<RectTransform>();
+                wellRect.anchorMin = Vector2.zero;
+                wellRect.anchorMax = Vector2.one;
+                wellRect.offsetMin = new Vector2(3f, 3f);
+                wellRect.offsetMax = new Vector2(-3f, -3f);
+
+                var wellImg = wellGo.AddComponent<Image>();
+                wellImg.sprite = _pipSprite;
+                wellImg.color = SpentPipColor;
+                wellImg.preserveAspect = true;
+
                 var pipGo = new GameObject($"MovePip_{i}");
-                pipGo.transform.SetParent(pipsRect, false);
+                pipGo.transform.SetParent(wellRect, false);
                 var pr = pipGo.AddComponent<RectTransform>();
-                pr.sizeDelta = new Vector2(26f, 26f);
+                pr.anchorMin = Vector2.zero;
+                pr.anchorMax = Vector2.one;
+                pr.offsetMin = new Vector2(3f, 3f);
+                pr.offsetMax = new Vector2(-3f, -3f);
 
                 var pipImg = pipGo.AddComponent<Image>();
                 pipImg.sprite = _pipSprite;
                 pipImg.color = TimberCampPalette.AmberGold;
                 pipImg.preserveAspect = true;
                 _movePips[i] = pipImg;
+
+                // Expanding flash ring used when an Extra Move refunds this pip
+                var pulseGo = new GameObject($"PipPulse_{i}");
+                pulseGo.transform.SetParent(socketRect, false);
+                var pulseRect = pulseGo.AddComponent<RectTransform>();
+                pulseRect.anchorMin = Vector2.zero;
+                pulseRect.anchorMax = Vector2.one;
+                pulseRect.offsetMin = Vector2.zero;
+                pulseRect.offsetMax = Vector2.zero;
+
+                var pulseImg = pulseGo.AddComponent<Image>();
+                pulseImg.sprite = _pipSprite;
+                pulseImg.color = new Color(WarmFlashColor.r, WarmFlashColor.g, WarmFlashColor.b, 0f);
+                pulseImg.preserveAspect = true;
+                pulseImg.raycastTarget = false;
+                pulseGo.SetActive(false);
+                _movePipRings[i] = pulseImg;
             }
 
             // Row 3: 20s Turn Timer Bar (between Move Pips and the 8x8 Grid)
@@ -609,7 +784,80 @@ namespace Match3PvP.UI
             _timerValueText.color = TimberCampPalette.ParchmentCard;
             _timerValueText.text = $"{BoardConstants.TurnDurationSeconds}s";
 
+            BuildExtraMoveBanner(font);
             BuildWinnerOverlay(font);
+        }
+
+        private void BuildExtraMoveBanner(Font font)
+        {
+            // Anchored in the upper half of the 8x8 grid (non-blocking so touch/swipe never gets intercepted)
+            var anchorGo = new GameObject("ExtraMoveBannerAnchor");
+            anchorGo.transform.SetParent(_safePortraitRoot, false);
+            var anchorRect = anchorGo.AddComponent<RectTransform>();
+            anchorRect.anchorMin = new Vector2(0.5f, 0.60f);
+            anchorRect.anchorMax = new Vector2(0.5f, 0.60f);
+            anchorRect.pivot = new Vector2(0.5f, 0.5f);
+            anchorRect.anchoredPosition = Vector2.zero;
+            anchorRect.sizeDelta = new Vector2(620f, 118f);
+
+            var bannerGo = new GameObject("ExtraMoveBanner");
+            bannerGo.transform.SetParent(anchorRect, false);
+            _extraMoveBannerRect = bannerGo.AddComponent<RectTransform>();
+            _extraMoveBannerRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _extraMoveBannerRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _extraMoveBannerRect.pivot = new Vector2(0.5f, 0.5f);
+            _extraMoveBannerRect.anchoredPosition = Vector2.zero;
+            _extraMoveBannerRect.sizeDelta = new Vector2(580f, 108f);
+
+            _extraMoveCanvasGroup = bannerGo.AddComponent<CanvasGroup>();
+            _extraMoveCanvasGroup.blocksRaycasts = false;
+            _extraMoveCanvasGroup.interactable = false;
+
+            // Brass/player-colored border pill
+            _extraMoveBorderImage = bannerGo.AddComponent<Image>();
+            _extraMoveBorderImage.sprite = _cardSprite;
+            _extraMoveBorderImage.type = Image.Type.Sliced;
+            _extraMoveBorderImage.color = TimberCampPalette.AmberGold;
+            _extraMoveBorderImage.raycastTarget = false;
+
+            // Dark walnut inner ribbon
+            var bgGo = new GameObject("RibbonBg");
+            bgGo.transform.SetParent(_extraMoveBannerRect, false);
+            var bgRect = bgGo.AddComponent<RectTransform>();
+            bgRect.anchorMin = Vector2.zero;
+            bgRect.anchorMax = Vector2.one;
+            bgRect.offsetMin = new Vector2(5f, 5f);
+            bgRect.offsetMax = new Vector2(-5f, -5f);
+
+            var bgImg = bgGo.AddComponent<Image>();
+            bgImg.sprite = _cardSprite;
+            bgImg.type = Image.Type.Sliced;
+            bgImg.color = BannerBgColor;
+            bgImg.raycastTarget = false;
+
+            // Crisp bold EXTRA MOVE! text with dark outline
+            var textGo = new GameObject("ExtraMoveText");
+            textGo.transform.SetParent(bgRect, false);
+            var textRect = textGo.AddComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            _extraMoveText = textGo.AddComponent<Text>();
+            _extraMoveText.font = font;
+            _extraMoveText.fontSize = 58;
+            _extraMoveText.fontStyle = FontStyle.Bold;
+            _extraMoveText.alignment = TextAnchor.MiddleCenter;
+            _extraMoveText.color = TimberCampPalette.AmberGold;
+            _extraMoveText.text = "EXTRA MOVE!";
+            _extraMoveText.raycastTarget = false;
+
+            var outline = textGo.AddComponent<Outline>();
+            outline.effectColor = new Color32(0x14, 0x0F, 0x0C, 0xFF);
+            outline.effectDistance = new Vector2(3f, -3f);
+
+            bannerGo.SetActive(false);
         }
 
         private void BuildWinnerOverlay(Font font)
@@ -906,6 +1154,7 @@ namespace Match3PvP.UI
             if (_p2ScoreTween.isAlive) _p2ScoreTween.Stop();
             if (_modalTween.isAlive) _modalTween.Stop();
             if (_pipFlickerSequence.isAlive) _pipFlickerSequence.Stop();
+            if (_extraMoveBannerSequence.isAlive) _extraMoveBannerSequence.Stop();
         }
     }
 }

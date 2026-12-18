@@ -40,7 +40,10 @@ namespace Match3PvP.Editor
         private const string HudCardAssetPath = "Assets/Art/Arenas/TimberCamp/HudCard_Rounded.png";
         private const string SilhouetteAssetPath = "Assets/Art/Arenas/TimberCamp/PlayerSilhouette.png";
         private const string MovePipAssetPath = "Assets/Art/Arenas/TimberCamp/MovePip_Circle.png";
-        private const string ExtraMoveStickerAssetPath = "Assets/Art/Arenas/TimberCamp/ExtraMove_Sticker.png";
+        private const string ExtraMoveP1AssetPath = "Assets/Art/Arenas/TimberCamp/ExtraMove_Sticker_P1.png";
+        private const string ExtraMoveP2AssetPath = "Assets/Art/Arenas/TimberCamp/ExtraMove_Sticker_P2.png";
+        private const string TurnStickerP1AssetPath = "Assets/Art/Arenas/TimberCamp/TurnSticker_P1.png";
+        private const string TurnStickerP2AssetPath = "Assets/Art/Arenas/TimberCamp/TurnSticker_P2.png";
 
         [MenuItem("Match3PvP/Setup Timber Camp 8x8 Board in Current Scene")]
         public static void SetupBoardInScene()
@@ -89,7 +92,10 @@ namespace Match3PvP.Editor
             EnsureSpriteImport(HudCardAssetPath, pixelsPerUnit: 128f, border: new Vector4(24f, 24f, 24f, 24f));
             EnsureSpriteImport(SilhouetteAssetPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(MovePipAssetPath, pixelsPerUnit: 64f);
-            EnsureSpriteImport(ExtraMoveStickerAssetPath, pixelsPerUnit: 256f);
+            EnsureSpriteImport(ExtraMoveP1AssetPath, pixelsPerUnit: 256f);
+            EnsureSpriteImport(ExtraMoveP2AssetPath, pixelsPerUnit: 256f);
+            EnsureSpriteImport(TurnStickerP1AssetPath, pixelsPerUnit: 256f);
+            EnsureSpriteImport(TurnStickerP2AssetPath, pixelsPerUnit: 256f);
 
             serialized.FindProperty("_cellSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(CellAssetPath);
@@ -160,8 +166,14 @@ namespace Match3PvP.Editor
                 AssetDatabase.LoadAssetAtPath<Sprite>(SilhouetteAssetPath);
             hudSerialized.FindProperty("_pipSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(MovePipAssetPath);
-            hudSerialized.FindProperty("_extraMoveStickerSprite").objectReferenceValue =
-                AssetDatabase.LoadAssetAtPath<Sprite>(ExtraMoveStickerAssetPath);
+            hudSerialized.FindProperty("_extraMoveStickerP1").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(ExtraMoveP1AssetPath);
+            hudSerialized.FindProperty("_extraMoveStickerP2").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(ExtraMoveP2AssetPath);
+            hudSerialized.FindProperty("_turnStickerP1").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(TurnStickerP1AssetPath);
+            hudSerialized.FindProperty("_turnStickerP2").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(TurnStickerP2AssetPath);
             hudSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(hudView);
 

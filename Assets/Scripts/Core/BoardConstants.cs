@@ -8,7 +8,7 @@ namespace Match3PvP.Core
         public const int BoardWidth = 8;
         public const int BoardHeight = 8;
         public const int ColorCount = 6;
-        public const int MovesPerTurn = 5;
+        public const int MovesPerTurn = 3;
         public const int RoundsPerMatch = 3;
         public const int TurnDurationSeconds = 20;
         public const int BasePointsPerTile = 1;

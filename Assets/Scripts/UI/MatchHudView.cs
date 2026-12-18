@@ -36,7 +36,10 @@ namespace Match3PvP.UI
         [SerializeField] private Sprite _cardSprite;
         [SerializeField] private Sprite _silhouetteSprite;
         [SerializeField] private Sprite _pipSprite;
-        [SerializeField] private Sprite _extraMoveStickerSprite;
+        [SerializeField] private Sprite _extraMoveStickerP1;
+        [SerializeField] private Sprite _extraMoveStickerP2;
+        [SerializeField] private Sprite _turnStickerP1;
+        [SerializeField] private Sprite _turnStickerP2;
 
         [Header("Player Labels")]
         [SerializeField] private string _player1Name = "Player 1";
@@ -59,14 +62,10 @@ namespace Match3PvP.UI
         private Image _timerFillImage;
         private Text _timerValueText;
 
-        private RectTransform _extraMoveBannerRect;
-        private CanvasGroup _extraMoveCanvasGroup;
-        private Image _extraMoveBorderImage;
-        private Text _extraMoveText;
-
-        private RectTransform _extraMoveStickerRect;
-        private CanvasGroup _extraMoveStickerGroup;
-        private Sequence _extraMoveStickerSequence;
+        private RectTransform _stickerRect;
+        private CanvasGroup _stickerGroup;
+        private Image _stickerImage;
+        private Sequence _stickerSequence;
 
         private GameObject _winnerOverlayRoot;
         private RectTransform _winnerModalRect;
@@ -88,7 +87,6 @@ namespace Match3PvP.UI
         private Tween _p2ScoreTween;
         private Tween _modalTween;
         private Sequence _pipFlickerSequence;
-        private Sequence _extraMoveBannerSequence;
         private bool _showBonusMoveTagNextUpdate;
 
         private void Awake()
@@ -180,8 +178,7 @@ namespace Match3PvP.UI
         private void HandleBoardInitialized(BoardState boardState)
         {
             HideWinnerOverlay();
-            HideExtraMoveBanner();
-            HideExtraMoveSticker();
+            HideSticker();
             _lastP1Score = -1;
             _lastP2Score = -1;
             _activePlayerIndex = -1;
@@ -284,8 +281,8 @@ namespace Match3PvP.UI
 
             if (playerSwitched && animate && !_isMatchOver)
             {
-                string nextName = p1Active ? _player1Name : _player2Name;
-                PlayCenterBanner($"{nextName.ToUpperInvariant()}'S TURN!", activePlayerColor, holdDuration: 0.42f);
+                Sprite turnSprite = p1Active ? _turnStickerP1 : _turnStickerP2;
+                PlaySticker(turnSprite, width: 640f, height: 200f, holdDuration: 0.44f);
             }
 
             if (_p1Border != null)
@@ -400,104 +397,52 @@ namespace Match3PvP.UI
 
         private void PlayExtraMoveSticker()
         {
-            if (_extraMoveStickerRect == null || _extraMoveStickerGroup == null)
-            {
-                PlayCenterBanner("EXTRA MOVE!", TimberCampPalette.AmberGold, holdDuration: 0.30f);
-                return;
-            }
-
-            if (_extraMoveStickerSequence.isAlive)
-            {
-                _extraMoveStickerSequence.Stop();
-            }
-
-            _extraMoveStickerRect.gameObject.SetActive(true);
-            _extraMoveStickerRect.anchoredPosition = new Vector2(0f, -26f);
-            _extraMoveStickerRect.localScale = new Vector3(0.22f, 0.22f, 1f);
-            _extraMoveStickerRect.localRotation = Quaternion.Euler(0f, 0f, -8f);
-            _extraMoveStickerGroup.alpha = 0f;
-
-            // Bouncy peel-and-stick arcade sticker slap with squash/stretch settle!
-            _extraMoveStickerSequence = Sequence.Create()
-                .Group(Tween.Alpha(_extraMoveStickerGroup, 1f, 0.10f, Ease.OutQuad))
-                .Group(Tween.UIAnchoredPositionY(_extraMoveStickerRect, 12f, 0.18f, Ease.OutBack))
-                .Group(Tween.Scale(_extraMoveStickerRect, new Vector3(1.22f, 1.16f, 1f), 0.16f, Ease.OutBack))
-                .Group(Tween.LocalRotation(_extraMoveStickerRect, Quaternion.Euler(0f, 0f, 3.5f), 0.16f, Ease.OutQuad))
-                .Chain(Tween.Scale(_extraMoveStickerRect, new Vector3(0.95f, 1.04f, 1f), 0.08f, Ease.InOutQuad))
-                .Group(Tween.LocalRotation(_extraMoveStickerRect, Quaternion.Euler(0f, 0f, -1.5f), 0.08f, Ease.InOutQuad))
-                .Chain(Tween.Scale(_extraMoveStickerRect, Vector3.one, 0.09f, Ease.OutQuad))
-                .Group(Tween.LocalRotation(_extraMoveStickerRect, Quaternion.identity, 0.09f, Ease.OutQuad))
-                .ChainDelay(0.36f)
-                .Chain(Tween.UIAnchoredPositionY(_extraMoveStickerRect, 58f, 0.24f, Ease.InQuad))
-                .Group(Tween.Scale(_extraMoveStickerRect, new Vector3(1.10f, 0.92f, 1f), 0.24f, Ease.InQuad))
-                .Group(Tween.Alpha(_extraMoveStickerGroup, 0f, 0.22f, Ease.InQuad))
-                .OnComplete(this, hud => hud.HideExtraMoveSticker());
+            Sprite extraSprite = _activePlayerIndex == 1 ? _extraMoveStickerP2 : _extraMoveStickerP1;
+            PlaySticker(extraSprite, width: 600f, height: 188f, holdDuration: 0.36f);
         }
 
-        private void HideExtraMoveSticker()
+        private void PlaySticker(Sprite stickerSprite, float width, float height, float holdDuration)
         {
-            if (_extraMoveStickerRect != null)
-            {
-                _extraMoveStickerRect.gameObject.SetActive(false);
-            }
-        }
-
-        private void PlayCenterBanner(string message, Color accentColor, float holdDuration)
-        {
-            if (_extraMoveBannerRect == null || _extraMoveCanvasGroup == null)
+            if (_stickerRect == null || _stickerGroup == null || _stickerImage == null || stickerSprite == null)
             {
                 return;
             }
 
-            if (_extraMoveBannerSequence.isAlive)
+            if (_stickerSequence.isAlive)
             {
-                _extraMoveBannerSequence.Stop();
+                _stickerSequence.Stop();
             }
 
-            _extraMoveBannerRect.gameObject.SetActive(true);
-            _extraMoveBannerRect.anchoredPosition = new Vector2(0f, -24f);
-            _extraMoveBannerRect.localScale = new Vector3(0.35f, 0.35f, 1f);
-            _extraMoveBannerRect.localRotation = Quaternion.Euler(0f, 0f, -3.5f);
-            _extraMoveCanvasGroup.alpha = 0f;
+            _stickerImage.sprite = stickerSprite;
+            _stickerRect.sizeDelta = new Vector2(width, height);
+            _stickerRect.gameObject.SetActive(true);
+            _stickerRect.anchoredPosition = new Vector2(0f, -20f);
+            _stickerRect.localScale = new Vector3(0.24f, 0.24f, 1f);
+            _stickerRect.localRotation = Quaternion.Euler(0f, 0f, -7f);
+            _stickerGroup.alpha = 0f;
 
-            if (_extraMoveBorderImage != null)
-            {
-                _extraMoveBorderImage.color = accentColor;
-            }
-
-            if (_extraMoveText != null)
-            {
-                _extraMoveText.text = message;
-                _extraMoveText.color = WarmFlashColor;
-            }
-
-            Sequence seq = Sequence.Create()
-                .Group(Tween.Alpha(_extraMoveCanvasGroup, 1f, 0.12f, Ease.OutQuad))
-                .Group(Tween.UIAnchoredPositionY(_extraMoveBannerRect, 8f, 0.18f, Ease.OutBack))
-                .Group(Tween.Scale(_extraMoveBannerRect, new Vector3(1.14f, 1.14f, 1f), 0.16f, Ease.OutBack))
-                .Group(Tween.LocalRotation(_extraMoveBannerRect, Quaternion.Euler(0f, 0f, 2f), 0.16f, Ease.OutQuad))
-                .Chain(Tween.Scale(_extraMoveBannerRect, Vector3.one, 0.10f, Ease.OutQuad))
-                .Group(Tween.LocalRotation(_extraMoveBannerRect, Quaternion.identity, 0.10f, Ease.OutQuad));
-
-            if (_extraMoveText != null)
-            {
-                seq.Group(Tween.Color(_extraMoveText, accentColor, 0.14f));
-            }
-
-            seq.ChainDelay(holdDuration)
-                .Chain(Tween.UIAnchoredPositionY(_extraMoveBannerRect, 48f, 0.24f, Ease.InQuad))
-                .Group(Tween.Scale(_extraMoveBannerRect, new Vector3(1.06f, 1.06f, 1f), 0.24f, Ease.InQuad))
-                .Group(Tween.Alpha(_extraMoveCanvasGroup, 0f, 0.22f, Ease.InQuad))
-                .OnComplete(this, hud => hud.HideExtraMoveBanner());
-
-            _extraMoveBannerSequence = seq;
+            // Compact, snappy arcade sticker slap with squash/stretch settle
+            _stickerSequence = Sequence.Create()
+                .Group(Tween.Alpha(_stickerGroup, 1f, 0.09f, Ease.OutQuad))
+                .Group(Tween.UIAnchoredPositionY(_stickerRect, 10f, 0.16f, Ease.OutBack))
+                .Group(Tween.Scale(_stickerRect, new Vector3(1.18f, 1.12f, 1f), 0.15f, Ease.OutBack))
+                .Group(Tween.LocalRotation(_stickerRect, Quaternion.Euler(0f, 0f, 3f), 0.15f, Ease.OutQuad))
+                .Chain(Tween.Scale(_stickerRect, new Vector3(0.96f, 1.03f, 1f), 0.07f, Ease.InOutQuad))
+                .Group(Tween.LocalRotation(_stickerRect, Quaternion.Euler(0f, 0f, -1f), 0.07f, Ease.InOutQuad))
+                .Chain(Tween.Scale(_stickerRect, Vector3.one, 0.08f, Ease.OutQuad))
+                .Group(Tween.LocalRotation(_stickerRect, Quaternion.identity, 0.08f, Ease.OutQuad))
+                .ChainDelay(holdDuration)
+                .Chain(Tween.UIAnchoredPositionY(_stickerRect, 48f, 0.22f, Ease.InQuad))
+                .Group(Tween.Scale(_stickerRect, new Vector3(1.08f, 0.94f, 1f), 0.22f, Ease.InQuad))
+                .Group(Tween.Alpha(_stickerGroup, 0f, 0.20f, Ease.InQuad))
+                .OnComplete(this, hud => hud.HideSticker());
         }
 
-        private void HideExtraMoveBanner()
+        private void HideSticker()
         {
-            if (_extraMoveBannerRect != null)
+            if (_stickerRect != null)
             {
-                _extraMoveBannerRect.gameObject.SetActive(false);
+                _stickerRect.gameObject.SetActive(false);
             }
         }
 
@@ -841,118 +786,39 @@ namespace Match3PvP.UI
             _timerValueText.color = TimberCampPalette.ParchmentCard;
             _timerValueText.text = $"{BoardConstants.TurnDurationSeconds}s";
 
-            BuildExtraMoveBanner(font);
-            BuildExtraMoveSticker();
+            BuildStickerOverlay();
             BuildWinnerOverlay(font);
         }
 
-        private void BuildExtraMoveSticker()
+        private void BuildStickerOverlay()
         {
-            if (_extraMoveStickerSprite == null)
-            {
-                return;
-            }
-
-            var anchorGo = new GameObject("ExtraMoveStickerAnchor");
+            var anchorGo = new GameObject("GameStickerAnchor");
             anchorGo.transform.SetParent(_safePortraitRoot, false);
             var anchorRect = anchorGo.AddComponent<RectTransform>();
             anchorRect.anchorMin = new Vector2(0.5f, 0.61f);
             anchorRect.anchorMax = new Vector2(0.5f, 0.61f);
             anchorRect.pivot = new Vector2(0.5f, 0.5f);
             anchorRect.anchoredPosition = Vector2.zero;
-            anchorRect.sizeDelta = new Vector2(740f, 278f);
+            anchorRect.sizeDelta = new Vector2(540f, 180f);
 
-            var stickerGo = new GameObject("ExtraMoveSticker");
+            var stickerGo = new GameObject("GameSticker");
             stickerGo.transform.SetParent(anchorRect, false);
-            _extraMoveStickerRect = stickerGo.AddComponent<RectTransform>();
-            _extraMoveStickerRect.anchorMin = new Vector2(0.5f, 0.5f);
-            _extraMoveStickerRect.anchorMax = new Vector2(0.5f, 0.5f);
-            _extraMoveStickerRect.pivot = new Vector2(0.5f, 0.5f);
-            _extraMoveStickerRect.anchoredPosition = Vector2.zero;
-            _extraMoveStickerRect.sizeDelta = new Vector2(720f, 270f);
+            _stickerRect = stickerGo.AddComponent<RectTransform>();
+            _stickerRect.anchorMin = new Vector2(0.5f, 0.5f);
+            _stickerRect.anchorMax = new Vector2(0.5f, 0.5f);
+            _stickerRect.pivot = new Vector2(0.5f, 0.5f);
+            _stickerRect.anchoredPosition = Vector2.zero;
+            _stickerRect.sizeDelta = new Vector2(460f, 144f);
 
-            _extraMoveStickerGroup = stickerGo.AddComponent<CanvasGroup>();
-            _extraMoveStickerGroup.blocksRaycasts = false;
-            _extraMoveStickerGroup.interactable = false;
+            _stickerGroup = stickerGo.AddComponent<CanvasGroup>();
+            _stickerGroup.blocksRaycasts = false;
+            _stickerGroup.interactable = false;
 
-            var img = stickerGo.AddComponent<Image>();
-            img.sprite = _extraMoveStickerSprite;
-            img.preserveAspect = true;
-            img.raycastTarget = false;
+            _stickerImage = stickerGo.AddComponent<Image>();
+            _stickerImage.preserveAspect = true;
+            _stickerImage.raycastTarget = false;
 
             stickerGo.SetActive(false);
-        }
-
-        private void BuildExtraMoveBanner(Font font)
-        {
-            // Anchored in the upper half of the 8x8 grid (non-blocking so touch/swipe never gets intercepted)
-            var anchorGo = new GameObject("ExtraMoveBannerAnchor");
-            anchorGo.transform.SetParent(_safePortraitRoot, false);
-            var anchorRect = anchorGo.AddComponent<RectTransform>();
-            anchorRect.anchorMin = new Vector2(0.5f, 0.60f);
-            anchorRect.anchorMax = new Vector2(0.5f, 0.60f);
-            anchorRect.pivot = new Vector2(0.5f, 0.5f);
-            anchorRect.anchoredPosition = Vector2.zero;
-            anchorRect.sizeDelta = new Vector2(620f, 118f);
-
-            var bannerGo = new GameObject("ExtraMoveBanner");
-            bannerGo.transform.SetParent(anchorRect, false);
-            _extraMoveBannerRect = bannerGo.AddComponent<RectTransform>();
-            _extraMoveBannerRect.anchorMin = new Vector2(0.5f, 0.5f);
-            _extraMoveBannerRect.anchorMax = new Vector2(0.5f, 0.5f);
-            _extraMoveBannerRect.pivot = new Vector2(0.5f, 0.5f);
-            _extraMoveBannerRect.anchoredPosition = Vector2.zero;
-            _extraMoveBannerRect.sizeDelta = new Vector2(580f, 108f);
-
-            _extraMoveCanvasGroup = bannerGo.AddComponent<CanvasGroup>();
-            _extraMoveCanvasGroup.blocksRaycasts = false;
-            _extraMoveCanvasGroup.interactable = false;
-
-            // Brass/player-colored border pill
-            _extraMoveBorderImage = bannerGo.AddComponent<Image>();
-            _extraMoveBorderImage.sprite = _cardSprite;
-            _extraMoveBorderImage.type = Image.Type.Sliced;
-            _extraMoveBorderImage.color = TimberCampPalette.AmberGold;
-            _extraMoveBorderImage.raycastTarget = false;
-
-            // Dark walnut inner ribbon
-            var bgGo = new GameObject("RibbonBg");
-            bgGo.transform.SetParent(_extraMoveBannerRect, false);
-            var bgRect = bgGo.AddComponent<RectTransform>();
-            bgRect.anchorMin = Vector2.zero;
-            bgRect.anchorMax = Vector2.one;
-            bgRect.offsetMin = new Vector2(5f, 5f);
-            bgRect.offsetMax = new Vector2(-5f, -5f);
-
-            var bgImg = bgGo.AddComponent<Image>();
-            bgImg.sprite = _cardSprite;
-            bgImg.type = Image.Type.Sliced;
-            bgImg.color = BannerBgColor;
-            bgImg.raycastTarget = false;
-
-            // Crisp bold EXTRA MOVE! text with dark outline
-            var textGo = new GameObject("ExtraMoveText");
-            textGo.transform.SetParent(bgRect, false);
-            var textRect = textGo.AddComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
-
-            _extraMoveText = textGo.AddComponent<Text>();
-            _extraMoveText.font = font;
-            _extraMoveText.fontSize = 58;
-            _extraMoveText.fontStyle = FontStyle.Bold;
-            _extraMoveText.alignment = TextAnchor.MiddleCenter;
-            _extraMoveText.color = TimberCampPalette.AmberGold;
-            _extraMoveText.text = "EXTRA MOVE!";
-            _extraMoveText.raycastTarget = false;
-
-            var outline = textGo.AddComponent<Outline>();
-            outline.effectColor = new Color32(0x14, 0x0F, 0x0C, 0xFF);
-            outline.effectDistance = new Vector2(3f, -3f);
-
-            bannerGo.SetActive(false);
         }
 
         private void BuildWinnerOverlay(Font font)
@@ -1250,8 +1116,7 @@ namespace Match3PvP.UI
             if (_p2ScoreTween.isAlive) _p2ScoreTween.Stop();
             if (_modalTween.isAlive) _modalTween.Stop();
             if (_pipFlickerSequence.isAlive) _pipFlickerSequence.Stop();
-            if (_extraMoveBannerSequence.isAlive) _extraMoveBannerSequence.Stop();
-            if (_extraMoveStickerSequence.isAlive) _extraMoveStickerSequence.Stop();
+            if (_stickerSequence.isAlive) _stickerSequence.Stop();
         }
     }
 }

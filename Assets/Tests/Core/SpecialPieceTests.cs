@@ -153,10 +153,9 @@ namespace Match3PvP.Core.Tests
             layout[4, 2] = TokenColor.Blue;
 
             var board = new BoardState(40, layout);
-            // Burn 2 moves so player has 3 moves left (< 5 full slots).
+            // Burn 1 move so player has 2 moves left (< 3 full slots).
             board.Turn.ConsumeMove();
-            board.Turn.ConsumeMove();
-            Assert.AreEqual(3, board.Turn.MovesRemaining);
+            Assert.AreEqual(BoardConstants.MovesPerTurn - 1, board.Turn.MovesRemaining);
 
             List<BoardEvent> events = board.TrySwap(3, 2, 3, 3);
 
@@ -170,8 +169,8 @@ namespace Match3PvP.Core.Tests
 
             Assert.GreaterOrEqual(forgedCount, 2, "Swap should forge at least 2 specials in one move.");
             Assert.IsTrue(sawBonusEvent, "Forging specials should emit BonusMoveGrantedEvent.");
-            // Spent 1 move (3 -> 2) and refunded AT MOST 1 move (2 -> 3), NOT +2!
-            Assert.AreEqual(3, board.Turn.MovesRemaining);
+            // Spent 1 move (2 -> 1) and refunded AT MOST 1 move (1 -> 2), NOT +2!
+            Assert.AreEqual(BoardConstants.MovesPerTurn - 1, board.Turn.MovesRemaining);
         }
 
         private static SpecialForgedEvent FindFirstForged(List<BoardEvent> events)

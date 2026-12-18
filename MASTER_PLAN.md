@@ -32,8 +32,8 @@
 | `BoardWidth` | `8` | Columns `x ∈ [0, 7]`, left-to-right. |
 | `BoardHeight` | `8` | Rows `y ∈ [0, 7]`, bottom-to-top (`(0, 0)` is bottom-left). |
 | `ColorCount` | `6` | Slice 0 base colors only; no Wilds or blockers. |
-| `MovesPerTurn` | `5` | Decrements **only** on valid swaps that produce ≥ 1 match. |
-| `RoundsPerMatch` | `3` | Each round = 1 full turn for P1 + 1 full turn for P2 (6 turns / 30 moves total); highest score wins. |
+| `MovesPerTurn` | `3` | Decrements **only** on valid swaps that produce ≥ 1 match. |
+| `RoundsPerMatch` | `3` | Each round = 1 full turn for P1 + 1 full turn for P2 (6 turns / 18 moves total); highest score wins. |
 | `IsPvP` | `bool` (match config) | When `true`, RNG refills and reshuffles are strictly uniform and un-rigged. Weighted drops or rubber-banding are forbidden when `IsPvP == true`. |
 | `BasePointsPerTile` | `1` | Pure integer scoring: `1 token = 1 pt` (`pointsEarned = cells.Count * BasePointsPerTile`). |
 

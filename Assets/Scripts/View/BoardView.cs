@@ -1,0 +1,316 @@
+using System.Collections.Generic;
+using Match3PvP.Core;
+using UnityEngine;
+
+namespace Match3PvP.View
+{
+    /// <summary>
+    /// Renders the Timber Camp recessed 8x8 board and pooled TileViews from a headless Core/ BoardState.
+    /// Zero match/turn rule authority lives here.
+    /// </summary>
+    public sealed class BoardView : MonoBehaviour
+    {
+        private const int FrameSortingOrder = 0;
+        private const int CellSortingOrder = 2;
+        private const float CellSize = 1.0f;
+        private const float CellVisualFill = 0.94f;
+        // Token PNGs have ~13.6% outer padding built in; at 0.98x cell size, each token fills ~75% of its 0.94 walnut cell (~12% clean margin all around).
+        private const float TokenScaleFactor = 0.98f;
+        // Inner walnut well of slim BoardFrame_TimberCamp.png occupies 952 / 1024 of the sprite width.
+        private const float FrameInnerWellRatio = 952f / 1024f;
+        private const float FrameInnerGutter = 0.16f;
+
+        [Header("Board Initialization")]
+        [SerializeField] private int _seed = 12345;
+        [SerializeField] private bool _useRandomSeed = false;
+        [SerializeField] private bool _showTokens = true;
+        [SerializeField] private bool _highContrastTokens = false;
+
+        [Header("Timber Camp Sprites")]
+        [Tooltip("Indexed by TokenColor: 0=Blue, 1=Red, 2=Green, 3=Yellow, 4=Purple, 5=Orange.")]
+        [SerializeField] private Sprite[] _tokenSprites = new Sprite[BoardConstants.ColorCount];
+        [SerializeField] private Sprite _cellSprite;
+        [SerializeField] private Sprite _boardFrameSprite;
+        [SerializeField] private Sprite _tileHighlightSprite;
+
+        [Header("Camera Framing")]
+        [SerializeField] private Camera _targetCamera;
+        [SerializeField] private float _horizontalPaddingCells = 0.45f;
+        [SerializeField] private float _verticalPaddingCells = 1.50f;
+
+        private readonly Dictionary<int, TileView> _activeTilesById = new Dictionary<int, TileView>(64);
+        private readonly Stack<TileView> _tilePool = new Stack<TileView>(16);
+
+        private BoardState _boardState;
+        private Transform _boardContentRoot;
+        private Transform _cellsRoot;
+        private Transform _tilesRoot;
+        private Vector3 _boardVisualOffset;
+
+        public BoardState BoardState => _boardState;
+        public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
+
+        private void Awake()
+        {
+            if (_targetCamera == null)
+            {
+                _targetCamera = Camera.main;
+            }
+
+            BuildBoardVisuals();
+            PrewarmTilePool(BoardConstants.BoardWidth * BoardConstants.BoardHeight + 16);
+
+            // Let MobileViewportFrame own camera framing when present on the same root.
+            if (GetComponent<MobileViewportFrame>() == null)
+            {
+                ConfigureCameraBackdrop();
+            }
+        }
+
+        /// <summary>
+        /// Shifts the visual board root (frame, cells, and tiles) inside the mobile viewport container.
+        /// </summary>
+        public void SetBoardVisualOffset(Vector3 localOffset)
+        {
+            _boardVisualOffset = localOffset;
+            if (_boardContentRoot != null)
+            {
+                _boardContentRoot.localPosition = localOffset;
+            }
+        }
+
+        private void Start()
+        {
+            int activeSeed = _useRandomSeed ? System.Environment.TickCount : _seed;
+            InitializeFromCore(new BoardState(activeSeed, isPvP: true));
+        }
+
+        /// <summary>
+        /// Renders a fresh BoardState snapshot into the pooled 8x8 grid.
+        /// </summary>
+        public void InitializeFromCore(BoardState boardState)
+        {
+            _boardState = boardState;
+            ReleaseAllActiveTiles();
+
+            if (!_showTokens)
+            {
+                return;
+            }
+
+            TileData[,] snapshot = _boardState.CreateSnapshot();
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                {
+                    SpawnTileView(snapshot[x, y], x, y);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Converts canonical (x, y) bottom-left grid coordinates into local world position centered at (0, 0).
+        /// </summary>
+        public Vector3 GridToLocalPosition(int x, int y)
+        {
+            float halfWidth = (BoardConstants.BoardWidth - 1) * 0.5f * CellSize;
+            float halfHeight = (BoardConstants.BoardHeight - 1) * 0.5f * CellSize;
+            return new Vector3(x * CellSize - halfWidth, y * CellSize - halfHeight, 0f);
+        }
+
+        /// <summary>
+        /// Toggles high-contrast silhouette backing on all active tiles.
+        /// </summary>
+        public void SetHighContrastTokens(bool enabled)
+        {
+            _highContrastTokens = enabled;
+            foreach (KeyValuePair<int, TileView> entry in _activeTilesById)
+            {
+                entry.Value.SetHighContrast(enabled);
+            }
+        }
+
+        private void ConfigureCameraBackdrop()
+        {
+            if (_targetCamera == null)
+            {
+                return;
+            }
+
+            _targetCamera.orthographic = true;
+            _targetCamera.clearFlags = CameraClearFlags.SolidColor;
+            _targetCamera.backgroundColor = TimberCampPalette.SlateBackdrop;
+            _targetCamera.transform.position = new Vector3(0f, 0f, -10f);
+
+            FitCameraToBoard();
+        }
+
+        private void FitCameraToBoard()
+        {
+            if (_targetCamera == null)
+            {
+                return;
+            }
+
+            float frameUnits = (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
+            float requiredWidth = frameUnits + _horizontalPaddingCells;
+            float requiredHeight = frameUnits + _verticalPaddingCells;
+            float aspect = _targetCamera.aspect > 0.01f ? _targetCamera.aspect : (9f / 16f);
+
+            float sizeForHeight = requiredHeight * 0.5f;
+            float sizeForWidth = (requiredWidth / aspect) * 0.5f;
+            _targetCamera.orthographicSize = Mathf.Max(sizeForHeight, sizeForWidth);
+        }
+
+        private void BuildBoardVisuals()
+        {
+            _boardContentRoot = new GameObject("BoardContent").transform;
+            _boardContentRoot.SetParent(transform, false);
+            _boardContentRoot.localPosition = _boardVisualOffset;
+
+            _cellsRoot = new GameObject("BoardCells").transform;
+            _cellsRoot.SetParent(_boardContentRoot, false);
+
+            _tilesRoot = new GameObject("Tiles").transform;
+            _tilesRoot.SetParent(_boardContentRoot, false);
+
+            if (_boardFrameSprite != null)
+            {
+                var frameGo = new GameObject("TimberCampFrame");
+                frameGo.transform.SetParent(_cellsRoot, false);
+                frameGo.transform.localPosition = Vector3.zero;
+
+                var frameRenderer = frameGo.AddComponent<SpriteRenderer>();
+                frameRenderer.sprite = _boardFrameSprite;
+                frameRenderer.sortingOrder = FrameSortingOrder;
+
+                // Scale frame so its recessed walnut well wraps the 8x8 cells with a clean inner cushion.
+                float spriteSize = _boardFrameSprite.bounds.size.x;
+                if (spriteSize > 0.001f)
+                {
+                    float targetFrameUnits = (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
+                    float scale = targetFrameUnits / spriteSize;
+                    frameGo.transform.localScale = new Vector3(scale, scale, 1f);
+                }
+            }
+
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                {
+                    var cellGo = new GameObject($"Cell_{x}_{y}");
+                    cellGo.transform.SetParent(_cellsRoot, false);
+                    cellGo.transform.localPosition = GridToLocalPosition(x, y);
+
+                    var cellRenderer = cellGo.AddComponent<SpriteRenderer>();
+                    cellRenderer.sprite = _cellSprite;
+                    cellRenderer.color = ((x + y) % 2 == 0)
+                        ? TimberCampPalette.WalnutCellDark
+                        : TimberCampPalette.WalnutCellLight;
+                    cellRenderer.sortingOrder = CellSortingOrder;
+
+                    if (_cellSprite != null && _cellSprite.bounds.size.x > 0.001f)
+                    {
+                        float cellScale = (CellSize * CellVisualFill) / _cellSprite.bounds.size.x;
+                        cellGo.transform.localScale = new Vector3(cellScale, cellScale, 1f);
+                    }
+                }
+            }
+        }
+
+        private void PrewarmTilePool(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                TileView tileView = CreateTileViewInstance(i);
+                tileView.gameObject.SetActive(false);
+                _tilePool.Push(tileView);
+            }
+        }
+
+        private TileView CreateTileViewInstance(int index)
+        {
+            var tileGo = new GameObject($"TileView_{index}");
+            tileGo.transform.SetParent(_tilesRoot, false);
+
+            var tokenRenderer = tileGo.AddComponent<SpriteRenderer>();
+
+            var highlightGo = new GameObject("HighlightRing");
+            highlightGo.transform.SetParent(tileGo.transform, false);
+            var highlightRenderer = highlightGo.AddComponent<SpriteRenderer>();
+            highlightRenderer.sprite = _tileHighlightSprite;
+
+            var contrastGo = new GameObject("HighContrastBackdrop");
+            contrastGo.transform.SetParent(tileGo.transform, false);
+            var contrastRenderer = contrastGo.AddComponent<SpriteRenderer>();
+            contrastRenderer.sprite = _cellSprite;
+            contrastRenderer.color = new Color32(0x14, 0x10, 0x0E, 0xCC);
+
+            Vector3 baseScale = ComputeTokenBaseScale();
+            if (_tileHighlightSprite != null && _tileHighlightSprite.bounds.size.x > 0.001f)
+            {
+                float ringRatio = (CellSize / _tileHighlightSprite.bounds.size.x) / baseScale.x;
+                highlightGo.transform.localScale = new Vector3(ringRatio, ringRatio, 1f);
+            }
+
+            if (_cellSprite != null && _cellSprite.bounds.size.x > 0.001f)
+            {
+                float contrastRatio = ((CellSize * 0.88f) / _cellSprite.bounds.size.x) / baseScale.x;
+                contrastGo.transform.localScale = new Vector3(contrastRatio, contrastRatio, 1f);
+            }
+
+            var tileView = tileGo.AddComponent<TileView>();
+            tileView.InitializeRenderers(tokenRenderer, highlightRenderer, contrastRenderer, baseScale);
+            return tileView;
+        }
+
+        private Vector3 ComputeTokenBaseScale()
+        {
+            for (int i = 0; i < BoardConstants.ColorCount; i++)
+            {
+                Sprite referenceSprite = GetTokenSprite((TokenColor)i);
+                if (referenceSprite != null && referenceSprite.bounds.size.x > 0.001f)
+                {
+                    float scale = (CellSize * TokenScaleFactor) / referenceSprite.bounds.size.x;
+                    return new Vector3(scale, scale, 1f);
+                }
+            }
+
+            return new Vector3(TokenScaleFactor, TokenScaleFactor, 1f);
+        }
+
+        private void SpawnTileView(TileData data, int x, int y)
+        {
+            TileView tileView = _tilePool.Count > 0
+                ? _tilePool.Pop()
+                : CreateTileViewInstance(_activeTilesById.Count);
+
+            tileView.transform.localPosition = GridToLocalPosition(x, y);
+            tileView.Bind(data, x, y, GetTokenSprite(data.Color), _highContrastTokens);
+            _activeTilesById[data.TileId] = tileView;
+        }
+
+        private void ReleaseAllActiveTiles()
+        {
+            foreach (KeyValuePair<int, TileView> entry in _activeTilesById)
+            {
+                entry.Value.StopActiveTweens();
+                entry.Value.gameObject.SetActive(false);
+                _tilePool.Push(entry.Value);
+            }
+
+            _activeTilesById.Clear();
+        }
+
+        private Sprite GetTokenSprite(TokenColor color)
+        {
+            int idx = (int)color;
+            if (_tokenSprites != null && idx >= 0 && idx < _tokenSprites.Length)
+            {
+                return _tokenSprites[idx];
+            }
+
+            return null;
+        }
+    }
+}

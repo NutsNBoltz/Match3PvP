@@ -1,0 +1,136 @@
+#if UNITY_EDITOR
+using Match3PvP.Core;
+using Match3PvP.View;
+using UnityEditor;
+using UnityEngine;
+
+namespace Match3PvP.Editor
+{
+    /// <summary>
+    /// One-click Editor helper to wire BoardView and Timber Camp sprites into the active scene
+    /// without manually dragging 9 sprite references in the Inspector.
+    /// </summary>
+    public static class BoardPreviewSetup
+    {
+        private static readonly string[] TokenAssetPaths =
+        {
+            "Assets/Art/Tokens/Token_Blue_Circle.png",
+            "Assets/Art/Tokens/Token_Red_Square.png",
+            "Assets/Art/Tokens/Token_Green_Triangle.png",
+            "Assets/Art/Tokens/Token_Yellow_Hexagon.png",
+            "Assets/Art/Tokens/Token_Purple_Diamond.png",
+            "Assets/Art/Tokens/Token_Orange_Plus.png"
+        };
+
+        private const string CellAssetPath = "Assets/Art/Arenas/TimberCamp/BoardCell_Square.png";
+        private const string FrameAssetPath = "Assets/Art/Arenas/TimberCamp/BoardFrame_TimberCamp.png";
+        private const string HighlightAssetPath = "Assets/Art/Arenas/TimberCamp/TileHighlight_Ring.png";
+        private const string SolidSquareAssetPath = "Assets/Art/Arenas/TimberCamp/SolidSquare.png";
+
+        [MenuItem("Match3PvP/Setup Timber Camp 8x8 Board in Current Scene")]
+        public static void SetupBoardInScene()
+        {
+            AssetDatabase.Refresh();
+
+            BoardView existing = Object.FindAnyObjectByType<BoardView>();
+            GameObject boardGo = existing != null ? existing.gameObject : new GameObject("BoardRoot");
+            BoardView boardView = existing != null ? existing : boardGo.AddComponent<BoardView>();
+
+            boardGo.transform.position = Vector3.zero;
+
+            var serialized = new SerializedObject(boardView);
+            SerializedProperty tokenSpritesProp = serialized.FindProperty("_tokenSprites");
+            tokenSpritesProp.arraySize = BoardConstants.ColorCount;
+
+            for (int i = 0; i < BoardConstants.ColorCount; i++)
+            {
+                EnsureSpriteImport(TokenAssetPaths[i], pixelsPerUnit: 256f);
+                Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(TokenAssetPaths[i]);
+                if (sprite == null)
+                {
+                    Debug.LogError($"[Match3PvP] Failed to load token sprite at {TokenAssetPaths[i]}");
+                }
+                tokenSpritesProp.GetArrayElementAtIndex(i).objectReferenceValue = sprite;
+            }
+
+            EnsureSpriteImport(CellAssetPath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(FrameAssetPath, pixelsPerUnit: 512f);
+            EnsureSpriteImport(HighlightAssetPath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(SolidSquareAssetPath, pixelsPerUnit: 16f);
+
+            serialized.FindProperty("_cellSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(CellAssetPath);
+            serialized.FindProperty("_boardFrameSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(FrameAssetPath);
+            serialized.FindProperty("_tileHighlightSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(HighlightAssetPath);
+            serialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
+            serialized.FindProperty("_showTokens").boolValue = true;
+            serialized.FindProperty("_horizontalPaddingCells").floatValue = 0.45f;
+            serialized.FindProperty("_verticalPaddingCells").floatValue = 1.50f;
+
+            serialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(boardView);
+
+            MobileViewportFrame mobileFrame = boardGo.GetComponent<MobileViewportFrame>();
+            if (mobileFrame == null)
+            {
+                mobileFrame = boardGo.AddComponent<MobileViewportFrame>();
+            }
+
+            var frameSerialized = new SerializedObject(mobileFrame);
+            frameSerialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
+            frameSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            frameSerialized.FindProperty("_solidSquareSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(SolidSquareAssetPath);
+            frameSerialized.FindProperty("_sideMarginUnits").floatValue = 0.26f;
+            frameSerialized.FindProperty("_boardVerticalOffset").floatValue = -0.25f;
+            frameSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(mobileFrame);
+
+            Selection.activeGameObject = boardGo;
+
+            Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame wired cleanly. Press Play to preview.");
+        }
+
+        private static void EnsureSpriteImport(string assetPath, float pixelsPerUnit)
+        {
+            var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer == null)
+            {
+                return;
+            }
+
+            bool dirty = false;
+            if (importer.textureType != TextureImporterType.Sprite)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                dirty = true;
+            }
+
+            if (importer.spriteImportMode != SpriteImportMode.Single)
+            {
+                importer.spriteImportMode = SpriteImportMode.Single;
+                dirty = true;
+            }
+
+            if (!Mathf.Approximately(importer.spritePixelsPerUnit, pixelsPerUnit))
+            {
+                importer.spritePixelsPerUnit = pixelsPerUnit;
+                dirty = true;
+            }
+
+            if (importer.mipmapEnabled)
+            {
+                importer.mipmapEnabled = false;
+                dirty = true;
+            }
+
+            if (dirty)
+            {
+                importer.SaveAndReimport();
+            }
+        }
+    }
+}
+#endif

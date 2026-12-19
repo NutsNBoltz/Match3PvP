@@ -34,6 +34,7 @@ namespace Match3PvP.View
         private bool _extraMoveAnnouncedThisMove;
         private bool _simultaneousClearNext;
         private float _customSweepStaggerOverride;
+        private int _chainTriggerCountThisStep;
 
         public bool IsAnimating => _isAnimating;
         public event Action OnValidMoveStarted;
@@ -71,6 +72,7 @@ namespace Match3PvP.View
             _extraMoveAnnouncedThisMove = false;
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;
+            _chainTriggerCountThisStep = 0;
 
             PlayNextEvent();
         }
@@ -257,6 +259,9 @@ namespace Match3PvP.View
 
         private void PlayBoosterFired(BoosterFiredEvent e)
         {
+            _chainTriggerCountThisStep++;
+            bool hasDownstreamSpecial = HasNextSpecialTrigger();
+
             if (e.Id == BoosterId.CrossCut)
             {
                 _simultaneousClearNext = true;
@@ -266,19 +271,21 @@ namespace Match3PvP.View
                 if (centerTile != null)
                 {
                     centerTile.StopActiveTweens();
-                    // Brief inward pinch on target cell, then expanding ring + simultaneous pop + tray micro-nudge.
-                    _activeSequence = Sequence.Create()
+                    // Brief inward pinch on target cell, then expanding ring + domino pause if another special chains.
+                    Sequence seq = Sequence.Create()
                         .Chain(Tween.Scale(centerTile.transform, centerTile.BaseScale * 0.80f, 0.06f, Ease.InQuad))
-                        .OnComplete(this, q =>
-                        {
-                            q._boardView.EffectsView?.PlayCrossCutRing(e.Col, e.Row, e.PlayerIndex);
-                            q.PlayNextEvent();
-                        });
+                        .ChainCallback(this, q => q._boardView.EffectsView?.PlayCrossCutRing(e.Col, e.Row, e.PlayerIndex));
+                    if (hasDownstreamSpecial)
+                    {
+                        seq.ChainDelay(GetChainBeatDelay());
+                    }
+
+                    _activeSequence = seq.OnComplete(this, q => q.PlayNextEvent());
                     return;
                 }
 
                 _boardView.EffectsView?.PlayCrossCutRing(e.Col, e.Row, e.PlayerIndex);
-                PlayNextEvent();
+                AdvanceWithOptionalChainDelay(hasDownstreamSpecial);
                 return;
             }
 
@@ -288,7 +295,7 @@ namespace Match3PvP.View
                 _customSweepStaggerOverride = 0.015f; // 15ms domino pop per cell
                 _boardView.AudioView?.PlayLineSweep();
                 _boardView.EffectsView?.PlayThinRailFlash(e.Col, e.Row, e.Direction, e.PlayerIndex);
-                PlayNextEvent();
+                AdvanceWithOptionalChainDelay(hasDownstreamSpecial);
                 return;
             }
 
@@ -299,6 +306,7 @@ namespace Match3PvP.View
         {
             // Ensure chain-triggered specials (even when hit by CrossCut booster) always run their full animations & stagger.
             _simultaneousClearNext = false;
+            _chainTriggerCountThisStep++;
 
             if (_boardView.EffectsView != null)
             {
@@ -329,8 +337,35 @@ namespace Match3PvP.View
                 }
             }
 
-            // Immediately proceed to ClearEvent so tile pops run in lockstep with beams, shockwaves, and bolt arcs!
-            PlayNextEvent();
+            // Pause briefly before the next chained special detonates so explosions read like a crisp domino chain.
+            AdvanceWithOptionalChainDelay(HasNextSpecialTrigger());
+        }
+
+        private bool HasNextSpecialTrigger()
+        {
+            return _pendingEvents != null
+                && _eventIndex < _pendingEvents.Count
+                && _pendingEvents[_eventIndex] is SpecialTriggeredEvent;
+        }
+
+        private float GetChainBeatDelay()
+        {
+            // Crisp 0.16s beat for first few chain triggers; gently tightens to 0.11s on huge 4+ chains so it stays snappy.
+            return _chainTriggerCountThisStep <= 3 ? 0.16f : 0.11f;
+        }
+
+        private void AdvanceWithOptionalChainDelay(bool shouldDelay)
+        {
+            if (shouldDelay)
+            {
+                _activeSequence = Sequence.Create()
+                    .ChainDelay(GetChainBeatDelay())
+                    .OnComplete(this, q => q.PlayNextEvent());
+            }
+            else
+            {
+                PlayNextEvent();
+            }
         }
 
         private void PlayClear(ClearEvent e)
@@ -427,6 +462,7 @@ namespace Match3PvP.View
             _activeBoltTriggers.Clear();
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;
+            _chainTriggerCountThisStep = 0;
 
             if (!anyAnimated)
             {
@@ -590,6 +626,7 @@ namespace Match3PvP.View
             _extraMoveAnnouncedThisMove = false;
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;
+            _chainTriggerCountThisStep = 0;
         }
 
         public void StopPlayback()
@@ -607,6 +644,7 @@ namespace Match3PvP.View
             _extraMoveAnnouncedThisMove = false;
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;
+            _chainTriggerCountThisStep = 0;
         }
 
         private void OnDisable()

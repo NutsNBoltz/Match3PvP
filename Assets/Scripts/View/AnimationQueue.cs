@@ -31,6 +31,7 @@ namespace Match3PvP.View
         private bool _isAnimating;
         private readonly List<(int x, int y)> _activeSweepOrigins = new List<(int x, int y)>(4);
         private readonly List<(int x, int y, TokenColor color)> _activeBoltTriggers = new List<(int x, int y, TokenColor color)>(4);
+        private IReadOnlyList<(int x, int y)> _lastClearedCells;
         private bool _extraMoveAnnouncedThisMove;
         private bool _simultaneousClearNext;
         private float _customSweepStaggerOverride;
@@ -371,6 +372,7 @@ namespace Match3PvP.View
         private void PlayClear(ClearEvent e)
         {
             IReadOnlyList<(int x, int y)> cells = e.Cells;
+            _lastClearedCells = cells;
             if (cells == null || cells.Count == 0)
             {
                 _activeSweepOrigins.Clear();
@@ -499,6 +501,8 @@ namespace Match3PvP.View
 
         private void PlaySpecialForged(SpecialForgedEvent e)
         {
+            _boardView.FlashCellsForSpecialForge(_lastClearedCells, e.Color, e.X, e.Y);
+
             if (!_extraMoveAnnouncedThisMove)
             {
                 _extraMoveAnnouncedThisMove = true;
@@ -623,6 +627,7 @@ namespace Match3PvP.View
             _isAnimating = false;
             _activeSweepOrigins.Clear();
             _activeBoltTriggers.Clear();
+            _lastClearedCells = null;
             _extraMoveAnnouncedThisMove = false;
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;
@@ -641,6 +646,7 @@ namespace Match3PvP.View
             _isAnimating = false;
             _activeSweepOrigins.Clear();
             _activeBoltTriggers.Clear();
+            _lastClearedCells = null;
             _extraMoveAnnouncedThisMove = false;
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;

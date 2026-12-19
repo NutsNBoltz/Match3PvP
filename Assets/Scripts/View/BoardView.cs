@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Match3PvP.Core;
+using PrimeTween;
 using UnityEngine;
 
 namespace Match3PvP.View
@@ -45,6 +46,9 @@ namespace Match3PvP.View
 
         private readonly Dictionary<int, TileView> _activeTilesById = new Dictionary<int, TileView>(64);
         private readonly TileView[,] _gridViews = new TileView[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+        private readonly SpriteRenderer[,] _cellRenderers = new SpriteRenderer[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+        private readonly Color[,] _cellBaseColors = new Color[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+        private readonly Sequence[,] _cellFlashSequences = new Sequence[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
         private readonly Stack<TileView> _tilePool = new Stack<TileView>(24);
 
         private BoardState _boardState;
@@ -131,6 +135,7 @@ namespace Match3PvP.View
         {
             _boardState = boardState;
             CancelBoosterTargeting();
+            StopAllCellFlashes();
             ReleaseAllActiveTiles();
             if (_audioView != null)
             {
@@ -468,6 +473,95 @@ namespace Match3PvP.View
         }
 
         /// <summary>
+        /// Double-flickers the recessed grid boxes in the match's color when a special piece is forged.
+        /// Non-blocking visual juice; always restores each cell's exact walnut base color.
+        /// </summary>
+        public void FlashCellsForSpecialForge(IReadOnlyList<(int x, int y)> cells, TokenColor matchColor, int originX, int originY)
+        {
+            Color tokenColor = TimberCampPalette.GetTokenColor(matchColor);
+            Color brightFlash = Color.Lerp(tokenColor, Color.white, 0.28f);
+
+            if (cells == null || cells.Count == 0)
+            {
+                FlashSingleCell(originX, originY, brightFlash, tokenColor, 0f);
+                return;
+            }
+
+            // If a giant chain cleared half the board, focus the forge flicker on the local cells around the forge origin.
+            bool limitRadius = cells.Count > 10;
+            int idx = 0;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                (int cx, int cy) = cells[i];
+                if (limitRadius && (Mathf.Abs(cx - originX) + Mathf.Abs(cy - originY)) > 4)
+                {
+                    continue;
+                }
+
+                FlashSingleCell(cx, cy, brightFlash, tokenColor, idx * 0.015f);
+                idx++;
+            }
+        }
+
+        private void FlashSingleCell(int x, int y, Color brightFlash, Color midColor, float startDelay)
+        {
+            if (!BoardState.IsInBounds(x, y))
+            {
+                return;
+            }
+
+            SpriteRenderer sr = _cellRenderers[x, y];
+            if (sr == null)
+            {
+                return;
+            }
+
+            if (_cellFlashSequences[x, y].isAlive)
+            {
+                _cellFlashSequences[x, y].Stop();
+            }
+
+            Color baseColor = _cellBaseColors[x, y];
+            sr.color = baseColor;
+
+            // Crisp 2-beat dopamine flicker in the match's color, settling cleanly back to dark walnut.
+            _cellFlashSequences[x, y] = Sequence.Create()
+                .Chain(Tween.Color(sr, brightFlash, duration: 0.055f, ease: Ease.OutQuad, startDelay: startDelay))
+                .Chain(Tween.Color(sr, baseColor, duration: 0.055f, ease: Ease.InQuad))
+                .Chain(Tween.Color(sr, midColor, duration: 0.06f, ease: Ease.OutQuad))
+                .Chain(Tween.Color(sr, baseColor, duration: 0.14f, ease: Ease.OutQuad));
+        }
+
+        private void StopAllCellFlashes()
+        {
+            for (int x = 0; x < BoardConstants.BoardWidth; x++)
+            {
+                for (int y = 0; y < BoardConstants.BoardHeight; y++)
+                {
+                    if (_cellFlashSequences[x, y].isAlive)
+                    {
+                        _cellFlashSequences[x, y].Stop();
+                    }
+
+                    if (_cellRenderers[x, y] != null)
+                    {
+                        _cellRenderers[x, y].color = _cellBaseColors[x, y];
+                    }
+                }
+            }
+        }
+
+        private void OnDisable()
+        {
+            StopAllCellFlashes();
+        }
+
+        private void OnDestroy()
+        {
+            StopAllCellFlashes();
+        }
+
+        /// <summary>
         /// Converts canonical (x, y) bottom-left grid coordinates into local world position centered at (0, 0).
         /// </summary>
         public Vector3 GridToLocalPosition(int x, int y)
@@ -563,10 +657,14 @@ namespace Match3PvP.View
 
                     var cellRenderer = cellGo.AddComponent<SpriteRenderer>();
                     cellRenderer.sprite = _cellSprite;
-                    cellRenderer.color = ((x + y) % 2 == 0)
+                    Color baseCellColor = ((x + y) % 2 == 0)
                         ? TimberCampPalette.WalnutCellDark
                         : TimberCampPalette.WalnutCellLight;
+                    cellRenderer.color = baseCellColor;
                     cellRenderer.sortingOrder = CellSortingOrder;
+
+                    _cellRenderers[x, y] = cellRenderer;
+                    _cellBaseColors[x, y] = baseCellColor;
 
                     if (_cellSprite != null && _cellSprite.bounds.size.x > 0.001f)
                     {

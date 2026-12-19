@@ -44,6 +44,10 @@ namespace Match3PvP.Editor
         private const string ExtraMoveP2AssetPath = "Assets/Art/Arenas/TimberCamp/ExtraMove_Sticker_P2.png";
         private const string TurnStickerP1AssetPath = "Assets/Art/Arenas/TimberCamp/TurnSticker_P1.png";
         private const string TurnStickerP2AssetPath = "Assets/Art/Arenas/TimberCamp/TurnSticker_P2.png";
+        private const string BoosterCrossCutBluePath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_CrossCut_Blue.png";
+        private const string BoosterCrossCutRedPath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_CrossCut.png";
+        private const string BoosterLineHPath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_LineH.png";
+        private const string BoosterLineVPath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_LineV.png";
 
         private const string SfxSwapPath = "Assets/Audio/sfx_swap.wav";
         private const string SfxInvalidSwapPath = "Assets/Audio/sfx_swap_invalid.wav";
@@ -107,6 +111,10 @@ namespace Match3PvP.Editor
             EnsureSpriteImport(ExtraMoveP2AssetPath, pixelsPerUnit: 256f);
             EnsureSpriteImport(TurnStickerP1AssetPath, pixelsPerUnit: 256f);
             EnsureSpriteImport(TurnStickerP2AssetPath, pixelsPerUnit: 256f);
+            EnsureSpriteImport(BoosterCrossCutBluePath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(BoosterCrossCutRedPath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(BoosterLineHPath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(BoosterLineVPath, pixelsPerUnit: 128f);
 
             serialized.FindProperty("_cellSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(CellAssetPath);
@@ -188,6 +196,35 @@ namespace Match3PvP.Editor
             hudSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(hudView);
 
+            BoosterDockView boosterDock = Object.FindAnyObjectByType<BoosterDockView>();
+            if (boosterDock == null)
+            {
+                boosterDock = boardGo.AddComponent<BoosterDockView>();
+            }
+
+            var dockSerialized = new SerializedObject(boosterDock);
+            dockSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            dockSerialized.FindProperty("_cardSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
+            Sprite blueDiagram = AssetDatabase.LoadAssetAtPath<Sprite>(BoosterCrossCutBluePath);
+            Sprite redDiagram = AssetDatabase.LoadAssetAtPath<Sprite>(BoosterCrossCutRedPath);
+            if (blueDiagram == null || redDiagram == null)
+            {
+                Debug.LogWarning("[Match3PvP] Booster diagram sprites were null on first pass; forcing AssetDatabase refresh.");
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                blueDiagram = AssetDatabase.LoadAssetAtPath<Sprite>(BoosterCrossCutBluePath);
+                redDiagram = AssetDatabase.LoadAssetAtPath<Sprite>(BoosterCrossCutRedPath);
+            }
+
+            dockSerialized.FindProperty("_crossCutBlueDiagramSprite").objectReferenceValue = blueDiagram;
+            dockSerialized.FindProperty("_crossCutRedDiagramSprite").objectReferenceValue = redDiagram;
+            dockSerialized.FindProperty("_lineHorizontalDiagramSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(BoosterLineHPath);
+            dockSerialized.FindProperty("_lineVerticalDiagramSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(BoosterLineVPath);
+            dockSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(boosterDock);
+
             AudioView audioView = boardGo.GetComponent<AudioView>();
             if (audioView == null)
             {
@@ -255,6 +292,7 @@ namespace Match3PvP.Editor
             if (dirty)
             {
                 importer.SaveAndReimport();
+                AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
             }
         }
     }

@@ -64,7 +64,10 @@ namespace Match3PvP.View
         public float CellWorldSize => CellSize;
         public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
         public bool IsAnimating => _animationQueue != null && _animationQueue.IsAnimating;
+        public BoosterId TargetingBooster { get; private set; } = BoosterId.None;
+        public LineDirection TargetingDirection { get; private set; } = LineDirection.Horizontal;
         public event System.Action<BoardState> OnBoardInitialized;
+        public event System.Action OnTargetingStateChanged;
 
         private void Awake()
         {
@@ -127,6 +130,7 @@ namespace Match3PvP.View
         public void InitializeFromCore(BoardState boardState)
         {
             _boardState = boardState;
+            CancelBoosterTargeting();
             ReleaseAllActiveTiles();
             if (_audioView != null)
             {
@@ -189,6 +193,69 @@ namespace Match3PvP.View
             }
 
             List<BoardEvent> events = _boardState.ForceTimeoutTurn();
+            if (events.Count == 0)
+            {
+                return false;
+            }
+
+            _animationQueue.PlayEvents(events);
+            return true;
+        }
+
+        public void SetBoosterTargeting(BoosterId id, LineDirection direction)
+        {
+            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
+            {
+                return;
+            }
+
+            if (id != BoosterId.None && !_boardState.Turn.IsBoosterReady(_boardState.Turn.ActivePlayerIndex, id))
+            {
+                return;
+            }
+
+            TargetingBooster = id;
+            TargetingDirection = direction;
+            OnTargetingStateChanged?.Invoke();
+        }
+
+        public void ToggleTargetingDirection()
+        {
+            if (TargetingBooster != BoosterId.LineSweeper)
+            {
+                return;
+            }
+
+            TargetingDirection = TargetingDirection == LineDirection.Horizontal
+                ? LineDirection.Vertical
+                : LineDirection.Horizontal;
+            OnTargetingStateChanged?.Invoke();
+        }
+
+        public void CancelBoosterTargeting()
+        {
+            if (TargetingBooster == BoosterId.None)
+            {
+                return;
+            }
+
+            TargetingBooster = BoosterId.None;
+            OnTargetingStateChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Submits a BoosterCommand to Core/ and plays the resulting BoardEvent list via AnimationQueue.
+        /// Locks input via AnimationQueue until playback settles.
+        /// </summary>
+        public bool TrySubmitBooster(BoosterCommand command)
+        {
+            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
+            {
+                return false;
+            }
+
+            List<BoardEvent> events = _boardState.TryFireBooster(command);
+            CancelBoosterTargeting();
             if (events.Count == 0)
             {
                 return false;

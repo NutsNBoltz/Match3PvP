@@ -89,6 +89,40 @@ namespace Match3PvP.Core
         }
     }
 
+    public sealed class BoosterChargeChangedEvent : BoardEvent
+    {
+        public int PlayerIndex { get; }
+        public BoosterId Id { get; }
+        public int CurrentCharge { get; }
+        public int MaxCharge { get; }
+
+        public BoosterChargeChangedEvent(int playerIndex, BoosterId id, int currentCharge, int maxCharge)
+        {
+            PlayerIndex = playerIndex;
+            Id = id;
+            CurrentCharge = currentCharge;
+            MaxCharge = maxCharge;
+        }
+    }
+
+    public sealed class BoosterFiredEvent : BoardEvent
+    {
+        public int PlayerIndex { get; }
+        public BoosterId Id { get; }
+        public int Row { get; }
+        public int Col { get; }
+        public LineDirection Direction { get; }
+
+        public BoosterFiredEvent(int playerIndex, BoosterId id, int row, int col, LineDirection direction)
+        {
+            PlayerIndex = playerIndex;
+            Id = id;
+            Row = row;
+            Col = col;
+            Direction = direction;
+        }
+    }
+
     public sealed class SpecialTriggeredEvent : BoardEvent
     {
         public int CascadeStep { get; }

@@ -1,5 +1,6 @@
 using Match3PvP.Core;
 using UnityEngine;
+using UnityEngine.EventSystems;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -64,6 +65,31 @@ namespace Match3PvP.View
 
             if (pressedThisFrame)
             {
+                // Ignore clicks over UI controls (e.g., Booster Dock cards or H/V toggle chip).
+                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                {
+                    return;
+                }
+
+                if (_boardView.TargetingBooster != BoosterId.None)
+                {
+                    if (_boardView.TryWorldToGrid(worldPos, out int tx, out int ty))
+                    {
+                        _boardView.TrySubmitBooster(new BoosterCommand(
+                            _boardView.TargetingBooster,
+                            row: ty,
+                            col: tx,
+                            direction: _boardView.TargetingDirection));
+                    }
+                    else
+                    {
+                        _boardView.CancelBoosterTargeting();
+                    }
+
+                    _isDragging = false;
+                    return;
+                }
+
                 if (_boardView.TryWorldToGrid(worldPos, out int gx, out int gy))
                 {
                     _isDragging = true;

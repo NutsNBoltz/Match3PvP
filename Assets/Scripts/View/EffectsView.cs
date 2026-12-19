@@ -103,6 +103,92 @@ namespace Match3PvP.View
         }
 
         /// <summary>
+        /// Clean placeholder FX for CrossCut booster: single expanding ring (player-colored) + tiny tray micro-nudge.
+        /// </summary>
+        public void PlayCrossCutRing(int col, int row, int playerIndex)
+        {
+            if (_boardView == null)
+            {
+                return;
+            }
+
+            Vector3 origin = _boardView.GridToLocalPosition(col, row);
+            Color tint = TimberCampPalette.GetTokenColor(BoosterConfig.GetChargeColorForPlayer(playerIndex));
+
+            if (_shockwaveRingSprite != null)
+            {
+                SpriteRenderer ring = AcquireRing();
+                ring.sprite = _shockwaveRingSprite;
+                ring.sortingOrder = OuterBeamSortingOrder;
+                ring.transform.localPosition = origin;
+                ring.transform.localScale = new Vector3(0.40f, 0.40f, 1f);
+                ring.color = new Color(tint.r, tint.g, tint.b, 0.92f);
+
+                float spriteSize = Mathf.Max(0.01f, _shockwaveRingSprite.bounds.size.x);
+                float endScale = 3.2f / spriteSize;
+
+                Sequence ringSeq = Sequence.Create()
+                    .Group(Tween.Scale(ring.transform, new Vector3(endScale, endScale, 1f), 0.20f, Ease.OutQuad))
+                    .Group(Tween.Color(ring, new Color(tint.r, tint.g, tint.b, 0f), 0.20f, Ease.InQuad))
+                    .OnComplete(this, fx => fx.ReleaseRing(ring));
+                _activeSequences.Add(ringSeq);
+            }
+
+            if (_boardContentRoot != null)
+            {
+                Sequence nudgeSeq = Sequence.Create()
+                    .Chain(Tween.PunchLocalPosition(_boardContentRoot, new Vector3(0.045f, -0.045f, 0f), duration: 0.13f, frequency: 18f));
+                _activeSequences.Add(nudgeSeq);
+            }
+        }
+
+        /// <summary>
+        /// Clean placeholder FX for LineSweeper booster: crisp 60ms thin rail flash across the full row or column.
+        /// </summary>
+        public void PlayThinRailFlash(int col, int row, LineDirection direction, int playerIndex = 0)
+        {
+            if (_boardView == null || _solidSquareSprite == null)
+            {
+                return;
+            }
+
+            bool isHorizontal = direction == LineDirection.Horizontal;
+            Vector3 center = isHorizontal
+                ? (_boardView.GridToLocalPosition(0, row) + _boardView.GridToLocalPosition(BoardConstants.BoardWidth - 1, row)) * 0.5f
+                : (_boardView.GridToLocalPosition(col, 0) + _boardView.GridToLocalPosition(col, BoardConstants.BoardHeight - 1)) * 0.5f;
+
+            float span = (isHorizontal ? BoardConstants.BoardWidth : BoardConstants.BoardHeight) * _boardView.CellWorldSize;
+            const float railThickness = 0.16f;
+            const float flashDuration = 0.06f;
+
+            SweepBeamInstance rail = _beamPool.Count > 0 ? _beamPool.Pop() : CreateBeamInstance();
+            _activeBeams.Add(rail);
+
+            rail.Root.SetActive(true);
+            rail.Transform.localPosition = center;
+            rail.Transform.localRotation = Quaternion.identity;
+            rail.Transform.localScale = isHorizontal
+                ? new Vector3(span, railThickness, 1f)
+                : new Vector3(railThickness, span, 1f);
+
+            rail.CoreRenderer.transform.localScale = isHorizontal
+                ? new Vector3(1f, 0.45f, 1f)
+                : new Vector3(0.45f, 1f, 1f);
+
+            Color railTint = TimberCampPalette.GetTokenColor(BoosterConfig.GetChargeColorForPlayer(playerIndex));
+            rail.OuterRenderer.color = new Color(railTint.r, railTint.g, railTint.b, 0.92f);
+            rail.CoreRenderer.color = new Color(WarmCoreColor.r, WarmCoreColor.g, WarmCoreColor.b, 0.98f);
+
+            Sequence seq = Sequence.Create()
+                .ChainDelay(flashDuration)
+                .Chain(Tween.Color(rail.OuterRenderer, new Color(railTint.r, railTint.g, railTint.b, 0f), 0.07f, Ease.InQuad))
+                .Group(Tween.Color(rail.CoreRenderer, new Color(WarmCoreColor.r, WarmCoreColor.g, WarmCoreColor.b, 0f), 0.07f, Ease.InQuad))
+                .OnComplete(this, fx => fx.ReleaseBeam(rail));
+
+            _activeSequences.Add(seq);
+        }
+
+        /// <summary>
         /// Plays a crisp radial Bomb shockwave + warm core blast flash (3x3 solo or 4x4 double-bomb)
         /// plus a subtle tactile board micro-punch.
         /// </summary>

@@ -213,6 +213,85 @@ namespace Match3PvP.Core
         }
 
         /// <summary>
+        /// Attempts to fire a charged booster for the active player.
+        /// Safely rejects invalid/uncharged commands without mutating board or turn state.
+        /// Tiles cleared directly by the booster do not immediately recharge that same booster.
+        /// </summary>
+        public List<BoardEvent> TryFireBooster(BoosterCommand command)
+        {
+            var events = new List<BoardEvent>(12);
+
+            if (Turn.IsMatchOver || command.Id == BoosterId.None)
+            {
+                return events;
+            }
+
+            if (!IsInBounds(command.Col, command.Row))
+            {
+                return events;
+            }
+
+            int activePlayer = Turn.ActivePlayerIndex;
+            if (!Turn.IsBoosterReady(activePlayer, command.Id))
+            {
+                return events;
+            }
+
+            // Reset booster charge to 0 immediately upon firing.
+            Turn.ResetBoosterCharge(activePlayer, command.Id);
+            events.Add(new BoosterChargeChangedEvent(activePlayer, command.Id, 0, BoosterConfig.GetCost(command.Id)));
+            events.Add(new BoosterFiredEvent(activePlayer, command.Id, command.Row, command.Col, command.Direction));
+
+            const int initialCascadeStep = 1;
+            var clearMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+            var detonatedMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+            var chainQueue = new Queue<(int x, int y, TokenColor color, SpecialType special)>(16);
+
+            if (command.Id == BoosterId.CrossCut)
+            {
+                MarkArea3x3(command.Col, command.Row, clearMask, detonatedMask, chainQueue);
+            }
+            else if (command.Id == BoosterId.LineSweeper)
+            {
+                if (command.Direction == LineDirection.Horizontal)
+                {
+                    MarkRow(command.Row, clearMask, detonatedMask, chainQueue);
+                }
+                else
+                {
+                    MarkColumn(command.Col, clearMask, detonatedMask, chainQueue);
+                }
+            }
+
+            // Chain-trigger any existing special tiles caught in the booster blast.
+            ProcessSpecialChainQueue(initialCascadeStep, clearMask, detonatedMask, chainQueue, events);
+
+            // Prevent self-recharge infinite loop: exclude command.Id during its own clear step.
+            EmitClearAndGravityStep(
+                initialCascadeStep,
+                clearMask,
+                forgedList: null,
+                events,
+                excludedChargeBooster: command.Id);
+
+            // Resolve any natural cascades caused by the gravity drop.
+            bool forgedInCascade = false;
+            List<MatchGroup> postBoosterMatches = MatchDetector.FindMatchGroups(_grid);
+            ResolveCascadeLoop(
+                postBoosterMatches,
+                startingCascadeStep: initialCascadeStep,
+                swapX1: -1,
+                swapY1: -1,
+                swapX2: -1,
+                swapY2: -1,
+                ref forgedInCascade,
+                events);
+
+            FinalizeMove(events, consumeMove: BoosterConfig.FiringBoosterConsumesMove, forgedAnySpecial: forgedInCascade);
+            return events;
+        }
+
+        /// <summary>
         /// Forces the current turn to end when the 30s turn timer expires, emitting TurnChangedEvent
         /// (and MatchEndedEvent if this was the final turn of the final round).
         /// </summary>
@@ -273,6 +352,14 @@ namespace Match3PvP.Core
             hash *= fnvPrime;
             hash ^= Turn.IsMatchOver ? 1u : 0u;
             hash *= fnvPrime;
+
+            for (int p = 0; p < 2; p++)
+            {
+                hash ^= (uint)Turn.GetBoosterCharge(p, BoosterId.CrossCut);
+                hash *= fnvPrime;
+                hash ^= (uint)Turn.GetBoosterCharge(p, BoosterId.LineSweeper);
+                hash *= fnvPrime;
+            }
 
             return hash;
         }
@@ -418,15 +505,26 @@ namespace Match3PvP.Core
             int cascadeStep,
             bool[,] clearMask,
             List<(int x, int y, TokenColor color, SpecialType special)> forgedList,
-            List<BoardEvent> events)
+            List<BoardEvent> events,
+            BoosterId excludedChargeBooster = BoosterId.None)
         {
             var clearedCells = new List<(int x, int y)>(24);
+            int activePlayer = Turn.ActivePlayerIndex;
+            BoosterId equippedBooster = Turn.GetEquippedBooster(activePlayer);
+            TokenColor playerChargeColor = BoosterConfig.GetChargeColorForPlayer(activePlayer);
+            int activeBoosterChargeGain = 0;
+
             for (int x = 0; x < BoardConstants.BoardWidth; x++)
             {
                 for (int y = 0; y < BoardConstants.BoardHeight; y++)
                 {
                     if (clearMask[x, y] && _grid[x, y].TileId != 0)
                     {
+                        if (_grid[x, y].Color == playerChargeColor)
+                        {
+                            activeBoosterChargeGain++;
+                        }
+
                         clearedCells.Add((x, y));
                         _grid[x, y] = default;
                     }
@@ -436,6 +534,20 @@ namespace Match3PvP.Core
             int pointsEarned = clearedCells.Count * BoardConstants.BasePointsPerTile;
             Turn.AddScore(pointsEarned);
             events.Add(new ClearEvent(cascadeStep, pointsEarned, clearedCells));
+
+            if (equippedBooster != BoosterId.None
+                && excludedChargeBooster != equippedBooster
+                && activeBoosterChargeGain > 0)
+            {
+                if (Turn.AddBoosterCharge(activePlayer, equippedBooster, activeBoosterChargeGain))
+                {
+                    events.Add(new BoosterChargeChangedEvent(
+                        activePlayer,
+                        equippedBooster,
+                        Turn.GetBoosterCharge(activePlayer, equippedBooster),
+                        BoosterConfig.GetCost(equippedBooster)));
+                }
+            }
 
             // Spawn any forged specials at their origin cells BEFORE gravity runs so they drop naturally.
             if (forgedList != null)
@@ -456,6 +568,11 @@ namespace Match3PvP.Core
 
         private void FinalizeValidMove(List<BoardEvent> events, bool forgedAnySpecial)
         {
+            FinalizeMove(events, consumeMove: true, forgedAnySpecial: forgedAnySpecial);
+        }
+
+        private void FinalizeMove(List<BoardEvent> events, bool consumeMove, bool forgedAnySpecial)
+        {
             if (!HasAnyLegalSwap())
             {
                 ReshuffleDeterministic();
@@ -474,10 +591,13 @@ namespace Match3PvP.Core
                 events.Add(new BoardReshuffledEvent(reshuffledTiles));
             }
 
-            bool bonusGranted = Turn.ConsumeMove(grantBonusMove: forgedAnySpecial);
-            if (bonusGranted)
+            if (consumeMove)
             {
-                events.Add(new BonusMoveGrantedEvent(Turn.ActivePlayerIndex, Turn.MovesRemaining));
+                bool bonusGranted = Turn.ConsumeMove(grantBonusMove: forgedAnySpecial);
+                if (bonusGranted)
+                {
+                    events.Add(new BonusMoveGrantedEvent(Turn.ActivePlayerIndex, Turn.MovesRemaining));
+                }
             }
 
             events.Add(new TurnChangedEvent(

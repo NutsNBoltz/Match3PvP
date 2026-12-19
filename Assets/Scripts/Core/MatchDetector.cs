@@ -138,9 +138,10 @@ namespace Match3PvP.Core
             }
 
             // 3. Merge overlapping runs of the same color into connected MatchGroups (L, T, Cross).
-            // Track horizontal and vertical membership per cell for exact shape classification.
-            var horizMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
-            var vertMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+            // Track max run length passing through each cell per axis so parallel 3x2 blocks
+            // are NEVER misclassified as 5-in-a-row.
+            var horizRunLen = new int[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
+            var vertRunLen = new int[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
             var matchedMask = new bool[BoardConstants.BoardWidth, BoardConstants.BoardHeight];
 
             for (int i = 0; i < runs.Count; i++)
@@ -151,8 +152,14 @@ namespace Match3PvP.Core
                     int cx = r.IsHorizontal ? r.StartX + k : r.StartX;
                     int cy = r.IsHorizontal ? r.StartY : r.StartY + k;
                     matchedMask[cx, cy] = true;
-                    if (r.IsHorizontal) horizMask[cx, cy] = true;
-                    else vertMask[cx, cy] = true;
+                    if (r.IsHorizontal)
+                    {
+                        if (r.Length > horizRunLen[cx, cy]) horizRunLen[cx, cy] = r.Length;
+                    }
+                    else
+                    {
+                        if (r.Length > vertRunLen[cx, cy]) vertRunLen[cx, cy] = r.Length;
+                    }
                 }
             }
 
@@ -172,8 +179,9 @@ namespace Match3PvP.Core
 
                     TokenColor color = grid[x, y].Color;
                     var cells = new List<(int x, int y)>(8);
-                    bool hasHorizontal = false;
-                    bool hasVertical = false;
+                    int maxHorizRun = 0;
+                    int maxVertRun = 0;
+                    bool hasIntersection = false;
 
                     visited[x, y] = true;
                     queue.Enqueue((x, y));
@@ -182,8 +190,16 @@ namespace Match3PvP.Core
                     {
                         (int cx, int cy) = queue.Dequeue();
                         cells.Add((cx, cy));
-                        if (horizMask[cx, cy]) hasHorizontal = true;
-                        if (vertMask[cx, cy]) hasVertical = true;
+
+                        int hLen = horizRunLen[cx, cy];
+                        int vLen = vertRunLen[cx, cy];
+                        if (hLen > maxHorizRun) maxHorizRun = hLen;
+                        if (vLen > maxVertRun) maxVertRun = vLen;
+
+                        if (hLen >= 3 && vLen >= 3)
+                        {
+                            hasIntersection = true;
+                        }
 
                         // Check 4 orthogonal neighbors of the same matched color.
                         TryEnqueueNeighbor(cx + 1, cy, color, grid, matchedMask, visited, queue);
@@ -195,8 +211,9 @@ namespace Match3PvP.Core
                     // Sort cells deterministically (x ascending, then y ascending).
                     cells.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
 
-                    MatchShape shape = ClassifyShape(cells.Count, hasHorizontal, hasVertical);
-                    groups.Add(new MatchGroup(color, shape, hasHorizontal && !hasVertical, cells));
+                    MatchShape shape = ClassifyShape(maxHorizRun, maxVertRun, hasIntersection);
+                    bool isHorizontalLine = maxHorizRun >= maxVertRun && maxVertRun == 0;
+                    groups.Add(new MatchGroup(color, shape, isHorizontalLine, cells));
                 }
             }
 
@@ -234,23 +251,32 @@ namespace Match3PvP.Core
             return result;
         }
 
-        private static MatchShape ClassifyShape(int cellCount, bool hasHorizontal, bool hasVertical)
+        private static MatchShape ClassifyShape(
+            int maxHorizRun,
+            int maxVertRun,
+            bool hasIntersection)
         {
-            if (hasHorizontal && hasVertical)
-            {
-                return MatchShape.LOrTShape;
-            }
+            int maxLine = maxHorizRun > maxVertRun ? maxHorizRun : maxVertRun;
 
-            if (cellCount >= 5)
+            // Straight 5+ (xxxxx) or 5-bar T/Cross (xxxxx + stem) -> Bolt
+            if (maxLine >= 5)
             {
                 return MatchShape.Line5Plus;
             }
 
-            if (cellCount == 4)
+            // Any intersecting H+V match with maxLine < 5 (Cross oxo/xxx/oxo, L xxx/xoo/xoo, T xxx/oxo/oxo) -> Bomb
+            if (hasIntersection)
+            {
+                return MatchShape.LOrTShape;
+            }
+
+            // Straight 4 (xxxx) -> Row/Column Deleter
+            if (maxLine == 4)
             {
                 return MatchShape.Line4;
             }
 
+            // 3x1, 1x3, and parallel 3x2 / 2x3 blocks (maxLine == 3, no perpendicular intersection) -> Normal clear
             return MatchShape.Line3;
         }
 

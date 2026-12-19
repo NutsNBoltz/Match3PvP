@@ -94,7 +94,7 @@ namespace Match3PvP.Core.Tests
             Assert.AreEqual(MatchShape.LOrTShape, groupsL[0].Shape);
             Assert.AreEqual(5, groupsL[0].Cells.Count);
 
-            // 4. T-shape (3 horizontal + 3 vertical sharing top-center (3,4) -> 5 unique cells)
+            // 4. 3-bar T-shape (xxx / oxo / oxo) -> Bomb (LOrTShape)
             TokenColor[,] layoutT = CreateSafeBaseGrid(TokenColor.Yellow);
             layoutT[2, 4] = TokenColor.Yellow;
             layoutT[3, 4] = TokenColor.Yellow;
@@ -106,6 +106,43 @@ namespace Match3PvP.Core.Tests
             Assert.AreEqual(1, groupsT.Count);
             Assert.AreEqual(MatchShape.LOrTShape, groupsT[0].Shape);
             Assert.AreEqual(5, groupsT[0].Cells.Count);
+
+            // 5. Cross (oxo / xxx / oxo) -> Bomb (LOrTShape)
+            TokenColor[,] layoutCross = CreateSafeBaseGrid(TokenColor.Purple);
+            layoutCross[2, 3] = TokenColor.Purple;
+            layoutCross[3, 3] = TokenColor.Purple;
+            layoutCross[4, 3] = TokenColor.Purple;
+            layoutCross[3, 2] = TokenColor.Purple;
+            layoutCross[3, 4] = TokenColor.Purple;
+            var boardCross = new BoardState(6, layoutCross);
+            List<MatchGroup> groupsCross = MatchDetector.FindMatchGroups(boardCross.CreateSnapshot());
+            Assert.AreEqual(1, groupsCross.Count);
+            Assert.AreEqual(MatchShape.LOrTShape, groupsCross[0].Shape);
+            Assert.AreEqual(5, groupsCross[0].Cells.Count);
+
+            // 6. 5-bar T-shape (xxxxx / ooxoo / ooxoo) -> Bolt (Line5Plus)
+            TokenColor[,] layoutBigT = CreateSafeBaseGrid(TokenColor.Red);
+            for (int x = 1; x <= 5; x++) layoutBigT[x, 4] = TokenColor.Red;
+            layoutBigT[3, 3] = TokenColor.Red;
+            layoutBigT[3, 2] = TokenColor.Red;
+            var boardBigT = new BoardState(7, layoutBigT);
+            List<MatchGroup> groupsBigT = MatchDetector.FindMatchGroups(boardBigT.CreateSnapshot());
+            Assert.AreEqual(1, groupsBigT.Count);
+            Assert.AreEqual(MatchShape.Line5Plus, groupsBigT[0].Shape);
+            Assert.AreEqual(7, groupsBigT[0].Cells.Count);
+
+            // 5. 3x2 solid block -> NOT a 5-match, NOT a special (Line3)
+            TokenColor[,] layout3x2 = CreateSafeBaseGrid(TokenColor.Orange);
+            for (int x = 2; x <= 4; x++)
+            {
+                layout3x2[x, 2] = TokenColor.Orange;
+                layout3x2[x, 3] = TokenColor.Orange;
+            }
+            var board3x2 = new BoardState(5, layout3x2);
+            List<MatchGroup> groups3x2 = MatchDetector.FindMatchGroups(board3x2.CreateSnapshot());
+            Assert.AreEqual(1, groups3x2.Count);
+            Assert.AreEqual(MatchShape.Line3, groups3x2[0].Shape);
+            Assert.AreEqual(6, groups3x2[0].Cells.Count);
         }
 
         [Test]

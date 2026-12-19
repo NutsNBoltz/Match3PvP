@@ -36,6 +36,7 @@ namespace Match3PvP.View
         public bool IsAnimating => _isAnimating;
         public event Action OnValidMoveStarted;
         public event Action OnExtraMoveTriggered;
+        public event Action<int> OnPointsScored;
         public event Action<TurnChangedEvent> OnTurnChanged;
         public event Action<BonusMoveGrantedEvent> OnBonusMoveGranted;
         public event Action<MatchEndedEvent> OnMatchEnded;
@@ -43,6 +44,9 @@ namespace Match3PvP.View
         public void Initialize(BoardView boardView)
         {
             _boardView = boardView;
+            // Pre-allocate enough tween slots for 24-tile Bolt+Bolt combos & cascades with zero runtime resize allocs.
+            PrimeTweenConfig.SetTweensCapacity(1024);
+            PrimeTweenConfig.warnEndValueEqualsCurrent = false;
         }
 
         /// <summary>
@@ -335,6 +339,7 @@ namespace Match3PvP.View
 
                 Sequence popSeq = Sequence.Create()
                     .Chain(Tween.Scale(tile.transform, tile.BaseScale * 1.12f, ClearSwellDuration, Ease.OutQuad, startDelay: delay))
+                    .ChainCallback(this, q => q.EmitSingleTilePoint())
                     .Chain(Tween.Scale(tile.transform, Vector3.zero, ClearPopDuration, Ease.InBack));
 
                 seq.Group(popSeq);
@@ -346,6 +351,11 @@ namespace Match3PvP.View
 
             if (!anyAnimated)
             {
+                if (e.PointsEarned > 0)
+                {
+                    OnPointsScored?.Invoke(e.PointsEarned);
+                }
+
                 ReleaseClearedCells(cells);
                 PlayNextEvent();
                 return;
@@ -356,6 +366,11 @@ namespace Match3PvP.View
                 q.ReleaseClearedCells(cells);
                 q.PlayNextEvent();
             });
+        }
+
+        private void EmitSingleTilePoint()
+        {
+            OnPointsScored?.Invoke(BoardConstants.BasePointsPerTile);
         }
 
         private void ReleaseClearedCells(IReadOnlyList<(int x, int y)> cells)

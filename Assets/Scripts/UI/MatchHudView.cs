@@ -110,6 +110,7 @@ namespace Match3PvP.UI
                 {
                     _animationQueue.OnValidMoveStarted += HandleValidMoveStarted;
                     _animationQueue.OnExtraMoveTriggered += HandleExtraMoveTriggered;
+                    _animationQueue.OnPointsScored += HandlePointsScored;
                     _animationQueue.OnTurnChanged += HandleTurnChanged;
                     _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                     _animationQueue.OnMatchEnded += HandleMatchEnded;
@@ -130,6 +131,7 @@ namespace Match3PvP.UI
                     {
                         _animationQueue.OnValidMoveStarted += HandleValidMoveStarted;
                         _animationQueue.OnExtraMoveTriggered += HandleExtraMoveTriggered;
+                        _animationQueue.OnPointsScored += HandlePointsScored;
                         _animationQueue.OnTurnChanged += HandleTurnChanged;
                         _animationQueue.OnBonusMoveGranted += HandleBonusMoveGranted;
                         _animationQueue.OnMatchEnded += HandleMatchEnded;
@@ -227,6 +229,33 @@ namespace Match3PvP.UI
             }
 
             PlayExtraMoveSticker();
+        }
+
+        private void HandlePointsScored(int pointsDelta)
+        {
+            if (pointsDelta <= 0 || _isMatchOver)
+            {
+                return;
+            }
+
+            if (_activePlayerIndex == 1)
+            {
+                _lastP2Score = Mathf.Max(0, _lastP2Score) + pointsDelta;
+                if (_p2ScoreText != null)
+                {
+                    _p2ScoreText.text = _lastP2Score.ToString();
+                    PunchTransform(_p2ScoreText.rectTransform, ref _p2ScoreTween);
+                }
+            }
+            else
+            {
+                _lastP1Score = Mathf.Max(0, _lastP1Score) + pointsDelta;
+                if (_p1ScoreText != null)
+                {
+                    _p1ScoreText.text = _lastP1Score.ToString();
+                    PunchTransform(_p1ScoreText.rectTransform, ref _p1ScoreTween);
+                }
+            }
         }
 
         private void HandleTurnChanged(TurnChangedEvent e)
@@ -1097,6 +1126,7 @@ namespace Match3PvP.UI
             {
                 _animationQueue.OnValidMoveStarted -= HandleValidMoveStarted;
                 _animationQueue.OnExtraMoveTriggered -= HandleExtraMoveTriggered;
+                _animationQueue.OnPointsScored -= HandlePointsScored;
                 _animationQueue.OnTurnChanged -= HandleTurnChanged;
                 _animationQueue.OnBonusMoveGranted -= HandleBonusMoveGranted;
                 _animationQueue.OnMatchEnded -= HandleMatchEnded;

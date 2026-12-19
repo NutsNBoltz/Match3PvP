@@ -284,7 +284,8 @@ namespace Match3PvP.UI
         private void HandleMatchEnded(MatchEndedEvent e)
         {
             _isMatchOver = true;
-            ShowWinnerOverlay(e.WinnerPlayerIndex, e.P1Score, e.P2Score);
+            TrophyChangeResult trophyResult = PlayerProfileStore.RecordMatchOutcome(e.WinnerPlayerIndex, humanPlayerIndex: 0);
+            ShowWinnerOverlay(e.WinnerPlayerIndex, e.P1Score, e.P2Score, trophyResult);
         }
 
         private void SyncFromTurnState(TurnState turn, bool animate)
@@ -529,7 +530,7 @@ namespace Match3PvP.UI
             }
         }
 
-        private void ShowWinnerOverlay(int winnerPlayerIndex, int p1Score, int p2Score)
+        private void ShowWinnerOverlay(int winnerPlayerIndex, int p1Score, int p2Score, TrophyChangeResult trophyResult)
         {
             if (_winnerOverlayRoot == null)
             {
@@ -562,7 +563,11 @@ namespace Match3PvP.UI
 
             if (_winnerSublineText != null)
             {
-                _winnerSublineText.text = $"TIMBER CAMP  •  {BoardConstants.RoundsPerMatch} ROUNDS COMPLETE";
+                string sign = trophyResult.Delta >= 0 ? "+" : "";
+                _winnerSublineText.color = trophyResult.Delta > 0
+                    ? TimberCampPalette.AmberGold
+                    : (trophyResult.Delta < 0 ? P2Color : TimberCampPalette.ParchmentCard);
+                _winnerSublineText.text = $"{sign}{trophyResult.Delta} TROPHIES   •   TOTAL: {trophyResult.NewTrophies}";
             }
 
             if (_endP1ScoreText != null) _endP1ScoreText.text = p1Score.ToString();
@@ -635,6 +640,16 @@ namespace Match3PvP.UI
         private void HandlePlayAgainClicked()
         {
             HideWinnerOverlay();
+
+            BotController bot = FindAnyObjectByType<BotController>();
+            if (bot != null)
+            {
+                int matchedBotTrophies = PlayerProfileRules.RollMatchedBotTrophies(
+                    PlayerProfileStore.Current.Trophies,
+                    new System.Random(System.Guid.NewGuid().GetHashCode()));
+                bot.SetTrophyRating(matchedBotTrophies);
+            }
+
             if (_boardView != null)
             {
                 _boardView.RestartMatch();

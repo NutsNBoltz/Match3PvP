@@ -15,6 +15,7 @@ namespace Match3PvP.View
     {
         [Header("References")]
         [SerializeField] private BoardView _boardView;
+        [SerializeField] private BotController _botController;
         [SerializeField] private Camera _targetCamera;
 
         [Header("Swipe Ergonomics")]
@@ -37,6 +38,15 @@ namespace Match3PvP.View
                 _boardView = GetComponent<BoardView>();
             }
 
+            if (_botController == null)
+            {
+                _botController = GetComponent<BotController>();
+                if (_botController == null)
+                {
+                    _botController = FindAnyObjectByType<BotController>();
+                }
+            }
+
             if (_targetCamera == null)
             {
                 _targetCamera = Camera.main;
@@ -50,7 +60,14 @@ namespace Match3PvP.View
                 return;
             }
 
-            if (!_boardView.IsMatchActive || _boardView.IsAnimating || (_boardView.BoardState != null && _boardView.BoardState.Turn.IsMatchOver))
+            bool botTurn = _botController != null
+                && _boardView.BoardState != null
+                && _botController.IsControllingPlayer(_boardView.BoardState.Turn.ActivePlayerIndex);
+
+            if (!_boardView.IsMatchActive
+                || _boardView.IsAnimating
+                || botTurn
+                || (_boardView.BoardState != null && _boardView.BoardState.Turn.IsMatchOver))
             {
                 _isDragging = false;
                 return;

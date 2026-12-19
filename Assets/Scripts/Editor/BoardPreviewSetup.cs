@@ -166,8 +166,22 @@ namespace Match3PvP.Editor
                 inputHandler = boardGo.AddComponent<InputHandler>();
             }
 
+            BotController botController = Object.FindAnyObjectByType<BotController>();
+            if (botController == null)
+            {
+                botController = boardGo.AddComponent<BotController>();
+            }
+
+            var botSerialized = new SerializedObject(botController);
+            botSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            botSerialized.FindProperty("_botEnabled").boolValue = true;
+            botSerialized.FindProperty("_botPlayerIndex").intValue = 1;
+            botSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(botController);
+
             var inputSerialized = new SerializedObject(inputHandler);
             inputSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            inputSerialized.FindProperty("_botController").objectReferenceValue = botController;
             inputSerialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
             inputSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(inputHandler);
@@ -205,6 +219,7 @@ namespace Match3PvP.Editor
 
             var dockSerialized = new SerializedObject(boosterDock);
             dockSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            dockSerialized.FindProperty("_botController").objectReferenceValue = botController;
             dockSerialized.FindProperty("_cardSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
             Sprite blueDiagram = AssetDatabase.LoadAssetAtPath<Sprite>(BoosterCrossCutBluePath);
@@ -234,6 +249,7 @@ namespace Match3PvP.Editor
 
             var menuSerialized = new SerializedObject(startMenu);
             menuSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            menuSerialized.FindProperty("_botController").objectReferenceValue = botController;
             menuSerialized.FindProperty("_cardSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
             menuSerialized.FindProperty("_silhouetteSprite").objectReferenceValue =

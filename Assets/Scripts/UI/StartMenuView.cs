@@ -50,6 +50,7 @@ namespace Match3PvP.UI
 
         [Header("References")]
         [SerializeField] private BoardView _boardView;
+        [SerializeField] private BotController _botController;
         [SerializeField] private Sprite _cardSprite;
         [SerializeField] private Sprite _silhouetteSprite;
         [SerializeField] private Sprite _pipSprite;
@@ -66,11 +67,15 @@ namespace Match3PvP.UI
         // Homepage panel
         private GameObject _homePanelRoot;
         private RectTransform _playButtonRect;
+        private Text _headerRankSubText;
+        private Text _headerTrophyPillText;
 
         // 8-Ball Pool Matchmaking ticker panel
         private GameObject _matchmakingPanelRoot;
+        private Text _mmArenaTagText;
         private Text _mmStatusText;
         private Text _mmTimerText;
+        private Text _mmLocalTrophyText;
         private RectTransform _mmVsRect;
         private RectTransform _mmOpponentCardRect;
         private Image _mmOpponentBorder;
@@ -95,6 +100,11 @@ namespace Match3PvP.UI
             if (_boardView == null)
             {
                 _boardView = FindAnyObjectByType<BoardView>();
+            }
+
+            if (_botController == null)
+            {
+                _botController = FindAnyObjectByType<BotController>();
             }
 
             EnsureEventSystem();
@@ -140,6 +150,7 @@ namespace Match3PvP.UI
             }
 
             StopMatchmakingAndTweens();
+            RefreshProfileHeader();
             _menuCanvasRoot.SetActive(true);
 
             if (_homePanelRoot != null) _homePanelRoot.SetActive(true);
@@ -179,8 +190,39 @@ namespace Match3PvP.UI
             ShowMenu();
         }
 
+        private void RefreshProfileHeader()
+        {
+            PlayerProfileData profile = PlayerProfileStore.Current;
+            if (_headerTrophyPillText != null)
+            {
+                _headerTrophyPillText.text = $"{profile.Trophies} TROPHIES";
+            }
+
+            if (_headerRankSubText != null)
+            {
+                _headerRankSubText.text = $"ARENA {profile.ArenaNumber}  •  {profile.Wins}W-{profile.Losses}L";
+            }
+
+            if (_mmArenaTagText != null)
+            {
+                _mmArenaTagText.text = $"ARENA {profile.ArenaNumber}  •  TIMBER CAMP";
+            }
+
+            if (_mmLocalTrophyText != null)
+            {
+                _mmLocalTrophyText.text = $"{profile.Trophies} TR";
+            }
+        }
+
         private IEnumerator RunMatchmakingTicker()
         {
+            PlayerProfileData profile = PlayerProfileStore.Current;
+            int playerTrophies = profile.Trophies;
+            var matchRng = new System.Random(System.Guid.NewGuid().GetHashCode());
+            int matchedBotTrophies = PlayerProfileRules.RollMatchedBotTrophies(playerTrophies, matchRng);
+
+            RefreshProfileHeader();
+
             if (_mmCancelButtonObj != null) _mmCancelButtonObj.SetActive(true);
             if (_mmOpponentBorder != null) _mmOpponentBorder.color = TimberCampPalette.MutedBrass;
             if (_mmOpponentCardRect != null) _mmOpponentCardRect.localScale = Vector3.one;
@@ -207,6 +249,7 @@ namespace Match3PvP.UI
                 float step = tickDurations[i];
                 int nameIdx = (startOffset + i) % TickerCandidateNames.Length;
                 int colorIdx = (startOffset + i) % TickerCandidateColors.Length;
+                int fakeTrophies = PlayerProfileRules.RollMatchedBotTrophies(playerTrophies, matchRng);
 
                 // Update right slot candidate
                 if (_mmOpponentNameText != null)
@@ -215,7 +258,7 @@ namespace Match3PvP.UI
                 }
                 if (_mmOpponentSubText != null)
                 {
-                    _mmOpponentSubText.text = "ARENA 1";
+                    _mmOpponentSubText.text = $"{fakeTrophies} TR";
                 }
                 if (_mmOpponentBadgeImg != null)
                 {
@@ -250,11 +293,20 @@ namespace Match3PvP.UI
                 yield return new WaitForSecondsRealtime(step);
             }
 
-            // LOCK IN: Opponent Found!
+            // LOCK IN: Match bot to player's trophy bracket!
+            if (_botController == null)
+            {
+                _botController = FindAnyObjectByType<BotController>();
+            }
+            if (_botController != null)
+            {
+                _botController.SetTrophyRating(matchedBotTrophies);
+            }
+
             if (_mmCancelButtonObj != null) _mmCancelButtonObj.SetActive(false);
 
             if (_mmOpponentNameText != null) _mmOpponentNameText.text = "PLAYER 2";
-            if (_mmOpponentSubText != null) _mmOpponentSubText.text = "READY";
+            if (_mmOpponentSubText != null) _mmOpponentSubText.text = $"{matchedBotTrophies} TR";
             if (_mmOpponentBadgeImg != null) _mmOpponentBadgeImg.color = P2Color;
             if (_mmOpponentBorder != null) _mmOpponentBorder.color = TimberCampPalette.AmberGold;
 
@@ -457,18 +509,18 @@ namespace Match3PvP.UI
             rankRect.anchorMax = new Vector2(1f, 0.48f);
             rankRect.offsetMin = new Vector2(88f, 0f);
             rankRect.offsetMax = Vector2.zero;
-            var rankText = rankGo.AddComponent<Text>();
-            rankText.font = font;
-            rankText.fontSize = 19;
-            rankText.fontStyle = FontStyle.Bold;
-            rankText.alignment = TextAnchor.UpperLeft;
-            rankText.color = MutedTextColor;
-            rankText.text = "LOCAL 1v1 DUEL";
+            _headerRankSubText = rankGo.AddComponent<Text>();
+            _headerRankSubText.font = font;
+            _headerRankSubText.fontSize = 19;
+            _headerRankSubText.fontStyle = FontStyle.Bold;
+            _headerRankSubText.alignment = TextAnchor.UpperLeft;
+            _headerRankSubText.color = MutedTextColor;
+            _headerRankSubText.text = "ARENA 1  •  0W-0L";
 
-            var pillGo = new GameObject("ArenaPill");
+            var pillGo = new GameObject("TrophyPill");
             pillGo.transform.SetParent(barRect, false);
             var pillRect = pillGo.AddComponent<RectTransform>();
-            pillRect.anchorMin = new Vector2(0.65f, 0.24f);
+            pillRect.anchorMin = new Vector2(0.62f, 0.24f);
             pillRect.anchorMax = new Vector2(0.96f, 0.78f);
             pillRect.offsetMin = Vector2.zero;
             pillRect.offsetMax = Vector2.zero;
@@ -497,13 +549,13 @@ namespace Match3PvP.UI
             pillLabelRect.anchorMax = Vector2.one;
             pillLabelRect.offsetMin = Vector2.zero;
             pillLabelRect.offsetMax = Vector2.zero;
-            var pillText = pillLabelGo.AddComponent<Text>();
-            pillText.font = font;
-            pillText.fontSize = 22;
-            pillText.fontStyle = FontStyle.Bold;
-            pillText.alignment = TextAnchor.MiddleCenter;
-            pillText.color = TimberCampPalette.AmberGold;
-            pillText.text = "ARENA 1";
+            _headerTrophyPillText = pillLabelGo.AddComponent<Text>();
+            _headerTrophyPillText.font = font;
+            _headerTrophyPillText.fontSize = 21;
+            _headerTrophyPillText.fontStyle = FontStyle.Bold;
+            _headerTrophyPillText.alignment = TextAnchor.MiddleCenter;
+            _headerTrophyPillText.color = TimberCampPalette.AmberGold;
+            _headerTrophyPillText.text = "0 TROPHIES";
         }
 
         private void BuildPlayButton(RectTransform parent, Font font)
@@ -701,13 +753,13 @@ namespace Match3PvP.UI
             arenaLabelRect.anchorMax = Vector2.one;
             arenaLabelRect.offsetMin = Vector2.zero;
             arenaLabelRect.offsetMax = Vector2.zero;
-            var arenaLabel = arenaLabelGo.AddComponent<Text>();
-            arenaLabel.font = font;
-            arenaLabel.fontSize = 24;
-            arenaLabel.fontStyle = FontStyle.Bold;
-            arenaLabel.alignment = TextAnchor.MiddleCenter;
-            arenaLabel.color = TimberCampPalette.AmberGold;
-            arenaLabel.text = "ARENA 1  •  TIMBER CAMP";
+            _mmArenaTagText = arenaLabelGo.AddComponent<Text>();
+            _mmArenaTagText.font = font;
+            _mmArenaTagText.fontSize = 24;
+            _mmArenaTagText.fontStyle = FontStyle.Bold;
+            _mmArenaTagText.alignment = TextAnchor.MiddleCenter;
+            _mmArenaTagText.color = TimberCampPalette.AmberGold;
+            _mmArenaTagText.text = "ARENA 1  •  TIMBER CAMP";
 
             // Status Headline ("FINDING OPPONENT..." -> "OPPONENT FOUND!")
             var statusGo = new GameObject("StatusHeadline");
@@ -894,13 +946,13 @@ namespace Match3PvP.UI
             subRect.anchorMax = new Vector2(0.95f, 0.22f);
             subRect.offsetMin = Vector2.zero;
             subRect.offsetMax = Vector2.zero;
-            var subTxt = subGo.AddComponent<Text>();
-            subTxt.font = font;
-            subTxt.fontSize = 20;
-            subTxt.fontStyle = FontStyle.Bold;
-            subTxt.alignment = TextAnchor.MiddleCenter;
-            subTxt.color = P1Color;
-            subTxt.text = "READY";
+            _mmLocalTrophyText = subGo.AddComponent<Text>();
+            _mmLocalTrophyText.font = font;
+            _mmLocalTrophyText.fontSize = 20;
+            _mmLocalTrophyText.fontStyle = FontStyle.Bold;
+            _mmLocalTrophyText.alignment = TextAnchor.MiddleCenter;
+            _mmLocalTrophyText.color = P1Color;
+            _mmLocalTrophyText.text = "0 TR";
         }
 
         private void BuildOpponentTickerCard(RectTransform parent, Font font)

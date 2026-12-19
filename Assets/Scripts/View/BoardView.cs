@@ -129,7 +129,7 @@ namespace Match3PvP.View
         {
             int activeSeed = _lockSeedForDebugging ? _debugSeed : GenerateFreshSeed();
             IsMatchActive = !_waitForStartMenu;
-            InitializeFromCore(new BoardState(activeSeed, isPvP: true));
+            InitializeFromCore(new BoardState(activeSeed, isPvP: !IsBotMatchActive()));
         }
 
         /// <summary>
@@ -205,7 +205,18 @@ namespace Match3PvP.View
             int nextSeed = _lockSeedForDebugging
                 ? _debugSeed + _matchCounter
                 : GenerateFreshSeed();
-            InitializeFromCore(new BoardState(nextSeed, isPvP: true));
+            InitializeFromCore(new BoardState(nextSeed, isPvP: !IsBotMatchActive()));
+        }
+
+        private bool IsBotMatchActive()
+        {
+            BotController bot = GetComponent<BotController>();
+            if (bot == null)
+            {
+                bot = FindAnyObjectByType<BotController>();
+            }
+
+            return bot != null && bot.IsBotEnabled;
         }
 
         private static int GenerateFreshSeed()

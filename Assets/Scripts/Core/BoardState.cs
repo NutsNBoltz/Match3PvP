@@ -841,7 +841,7 @@ namespace Match3PvP.Core
                 int spawnIndex = 0;
                 for (int fillY = writeY; fillY < BoardConstants.BoardHeight; fillY++)
                 {
-                    TokenColor color = NextUniformColor();
+                    TokenColor color = NextRefillColor(x, fillY);
                     var spawned = new TileData(_nextTileId++, color, SpecialType.None);
                     _grid[x, fillY] = spawned;
 
@@ -857,6 +857,114 @@ namespace Match3PvP.Core
         private TokenColor NextUniformColor()
         {
             return (TokenColor)_rng.Next(BoardConstants.ColorCount);
+        }
+
+        /// <summary>
+        /// Refill color selector.
+        /// PvP Fairness Wall: when IsPvP == true, refills are strictly uniform and un-rigged.
+        /// When IsPvP == false (vs Bot / Solo), gently weights newly falling tiles to favor
+        /// the trailing player (cluster/cascade assist + booster charge color) and slightly
+        /// dampens runaway snowball streaks for the leading player, targeting ~60% close matches.
+        /// Fully deterministic via seeded _rng in canonical (x, y) traversal order.
+        /// </summary>
+        private TokenColor NextRefillColor(int x, int fillY)
+        {
+            if (IsPvP || Turn == null)
+            {
+                return NextUniformColor();
+            }
+
+            int activePlayer = Turn.ActivePlayerIndex;
+            int activeScore = activePlayer == 0 ? Turn.P1Score : Turn.P2Score;
+            int opponentScore = activePlayer == 0 ? Turn.P2Score : Turn.P1Score;
+            int trailingDelta = opponentScore - activeScore;
+
+            // Near-even score: stay completely uniform.
+            if (trailingDelta >= -15 && trailingDelta <= 5)
+            {
+                return NextUniformColor();
+            }
+
+            double[] weights = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
+
+            if (trailingDelta > 5)
+            {
+                // Trailing player comeback assist: ramps smoothly from 0 at +5 deficit to 1.0 at +55 deficit.
+                double strength = (trailingDelta - 5.0) / 50.0;
+                if (strength > 1.0) strength = 1.0;
+
+                // 1. Boost colors matching immediate neighbors to foster organic cascades & 4-matches.
+                if (fillY > 0 && _grid[x, fillY - 1].TileId != 0)
+                {
+                    int belowColor = (int)_grid[x, fillY - 1].Color;
+                    weights[belowColor] += 1.45 * strength;
+
+                    if (fillY > 1
+                        && _grid[x, fillY - 2].TileId != 0
+                        && (int)_grid[x, fillY - 2].Color == belowColor)
+                    {
+                        weights[belowColor] += 1.15 * strength;
+                    }
+                }
+
+                if (x > 0 && _grid[x - 1, fillY].TileId != 0)
+                {
+                    int leftColor = (int)_grid[x - 1, fillY].Color;
+                    weights[leftColor] += 1.25 * strength;
+                }
+
+                // 2. Boost the trailing player's own booster charge color if not yet charged.
+                BoosterId equipped = Turn.GetEquippedBooster(activePlayer);
+                if (equipped != BoosterId.None && !Turn.IsBoosterReady(activePlayer, equipped))
+                {
+                    int chargeColor = (int)BoosterConfig.GetChargeColorForPlayer(activePlayer);
+                    weights[chargeColor] += 0.90 * strength;
+                }
+            }
+            else
+            {
+                // Leading player by >15 pts: gently dampen accidental auto-cascade triple spawns
+                // so runaway blowouts stay rare without breaking normal play.
+                double leadStrength = (-trailingDelta - 15.0) / 55.0;
+                if (leadStrength > 1.0) leadStrength = 1.0;
+
+                if (fillY > 1
+                    && _grid[x, fillY - 1].TileId != 0
+                    && _grid[x, fillY - 2].TileId != 0
+                    && _grid[x, fillY - 1].Color == _grid[x, fillY - 2].Color)
+                {
+                    int streakColor = (int)_grid[x, fillY - 1].Color;
+                    weights[streakColor] = Math.Max(0.25, weights[streakColor] - (0.65 * leadStrength));
+                }
+
+                if (x > 1
+                    && _grid[x - 1, fillY].TileId != 0
+                    && _grid[x - 2, fillY].TileId != 0
+                    && _grid[x - 1, fillY].Color == _grid[x - 2, fillY].Color)
+                {
+                    int streakColor = (int)_grid[x - 1, fillY].Color;
+                    weights[streakColor] = Math.Max(0.25, weights[streakColor] - (0.65 * leadStrength));
+                }
+            }
+
+            double totalWeight = 0.0;
+            for (int c = 0; c < BoardConstants.ColorCount; c++)
+            {
+                totalWeight += weights[c];
+            }
+
+            double roll = _rng.NextDouble() * totalWeight;
+            double cumulative = 0.0;
+            for (int c = 0; c < BoardConstants.ColorCount; c++)
+            {
+                cumulative += weights[c];
+                if (roll <= cumulative)
+                {
+                    return (TokenColor)c;
+                }
+            }
+
+            return (TokenColor)(BoardConstants.ColorCount - 1);
         }
 
         private void ReshuffleDeterministic()

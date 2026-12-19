@@ -14,6 +14,7 @@ namespace Match3PvP.UI
     {
         [Header("References")]
         [SerializeField] private BoardView _boardView;
+        [SerializeField] private BotController _botController;
         [SerializeField] private Sprite _cardSprite;
         [SerializeField] private Sprite _crossCutBlueDiagramSprite;
         [SerializeField] private Sprite _crossCutRedDiagramSprite;
@@ -38,6 +39,11 @@ namespace Match3PvP.UI
             if (_boardView == null)
             {
                 _boardView = FindAnyObjectByType<BoardView>();
+            }
+
+            if (_botController == null)
+            {
+                _botController = FindAnyObjectByType<BotController>();
             }
 
             BuildDockCanvas();
@@ -110,14 +116,19 @@ namespace Match3PvP.UI
 
         private void HandleCardClicked(int ownerPlayerIndex, BoosterId clickedId)
         {
-            if (_boardView == null || _boardView.BoardState == null || _boardView.IsAnimating)
+            if (_boardView == null || _boardView.BoardState == null || !_boardView.IsMatchActive || _boardView.IsAnimating)
             {
                 return;
             }
 
             int activePlayer = _boardView.BoardState.Turn.ActivePlayerIndex;
-            // Only the active player may activate their own booster on their turn.
+            // Only a human active player may manually tap their own booster card.
             if (ownerPlayerIndex != activePlayer)
+            {
+                return;
+            }
+
+            if (_botController != null && _botController.IsControllingPlayer(activePlayer))
             {
                 return;
             }

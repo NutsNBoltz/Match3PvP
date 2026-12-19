@@ -24,6 +24,7 @@ namespace Match3PvP.View
         [Header("Board Initialization")]
         [SerializeField] private int _debugSeed = 12345;
         [SerializeField] private bool _lockSeedForDebugging = false;
+        [SerializeField] private bool _waitForStartMenu = true;
         [SerializeField] private bool _showTokens = true;
         [SerializeField] private bool _highContrastTokens = false;
 
@@ -68,10 +69,12 @@ namespace Match3PvP.View
         public float CellWorldSize => CellSize;
         public float FrameWorldSize => (BoardConstants.BoardWidth * CellSize + FrameInnerGutter) / FrameInnerWellRatio;
         public bool IsAnimating => _animationQueue != null && _animationQueue.IsAnimating;
+        public bool IsMatchActive { get; private set; }
         public BoosterId TargetingBooster { get; private set; } = BoosterId.None;
         public LineDirection TargetingDirection { get; private set; } = LineDirection.Horizontal;
         public event System.Action<BoardState> OnBoardInitialized;
         public event System.Action OnTargetingStateChanged;
+        public event System.Action OnReturnToMenuRequested;
 
         private void Awake()
         {
@@ -125,7 +128,32 @@ namespace Match3PvP.View
         private void Start()
         {
             int activeSeed = _lockSeedForDebugging ? _debugSeed : GenerateFreshSeed();
+            IsMatchActive = !_waitForStartMenu;
             InitializeFromCore(new BoardState(activeSeed, isPvP: true));
+        }
+
+        /// <summary>
+        /// Starts a fresh match from the pre-match Start Screen, activating input and the turn timer.
+        /// </summary>
+        public void StartMatch()
+        {
+            IsMatchActive = true;
+            RestartMatch();
+        }
+
+        /// <summary>
+        /// Pauses active gameplay and signals StartMenuView to reopen.
+        /// </summary>
+        public void ReturnToStartMenu()
+        {
+            IsMatchActive = false;
+            CancelBoosterTargeting();
+            if (_animationQueue != null)
+            {
+                _animationQueue.StopPlayback();
+            }
+
+            OnReturnToMenuRequested?.Invoke();
         }
 
         /// <summary>
@@ -192,7 +220,7 @@ namespace Match3PvP.View
         /// </summary>
         public bool TriggerTurnTimeout()
         {
-            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
+            if (!IsMatchActive || _boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
             {
                 return false;
             }
@@ -254,7 +282,7 @@ namespace Match3PvP.View
         /// </summary>
         public bool TrySubmitBooster(BoosterCommand command)
         {
-            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
+            if (!IsMatchActive || _boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
             {
                 return false;
             }
@@ -276,7 +304,7 @@ namespace Match3PvP.View
         /// </summary>
         public bool TrySubmitSwap(int x1, int y1, int x2, int y2)
         {
-            if (_boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
+            if (!IsMatchActive || _boardState == null || IsAnimating || _boardState.Turn.IsMatchOver)
             {
                 return false;
             }

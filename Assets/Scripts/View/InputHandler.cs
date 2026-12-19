@@ -50,7 +50,7 @@ namespace Match3PvP.View
                 return;
             }
 
-            if (_boardView.IsAnimating)
+            if (!_boardView.IsMatchActive || _boardView.IsAnimating || (_boardView.BoardState != null && _boardView.BoardState.Turn.IsMatchOver))
             {
                 _isDragging = false;
                 return;

@@ -130,6 +130,7 @@ namespace Match3PvP.Editor
                 AssetDatabase.LoadAssetAtPath<Sprite>(MovePipAssetPath);
             serialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
             serialized.FindProperty("_lockSeedForDebugging").boolValue = false;
+            serialized.FindProperty("_waitForStartMenu").boolValue = true;
             serialized.FindProperty("_showTokens").boolValue = true;
             serialized.FindProperty("_horizontalPaddingCells").floatValue = 0.45f;
             serialized.FindProperty("_verticalPaddingCells").floatValue = 1.50f;
@@ -224,6 +225,25 @@ namespace Match3PvP.Editor
                 AssetDatabase.LoadAssetAtPath<Sprite>(BoosterLineVPath);
             dockSerialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(boosterDock);
+
+            StartMenuView startMenu = Object.FindAnyObjectByType<StartMenuView>();
+            if (startMenu == null)
+            {
+                startMenu = boardGo.AddComponent<StartMenuView>();
+            }
+
+            var menuSerialized = new SerializedObject(startMenu);
+            menuSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            menuSerialized.FindProperty("_cardSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
+            menuSerialized.FindProperty("_silhouetteSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(SilhouetteAssetPath);
+            menuSerialized.FindProperty("_pipSprite").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<Sprite>(MovePipAssetPath);
+            menuSerialized.FindProperty("_crossCutBlueDiagramSprite").objectReferenceValue = blueDiagram;
+            menuSerialized.FindProperty("_crossCutRedDiagramSprite").objectReferenceValue = redDiagram;
+            menuSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(startMenu);
 
             AudioView audioView = boardGo.GetComponent<AudioView>();
             if (audioView == null)

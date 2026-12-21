@@ -60,10 +60,10 @@ namespace Match3PvP.View
         }
 
         /// <summary>
-        /// Binds this pooled view to a Core/ TileData snapshot and grid position.
-        /// Special pieces replace the base shape with a single grayscale-shaded special sprite tinted to TokenColor.
+        /// Binds this pooled view to a Core/ TileData snapshot and grid position using a resolved sprite.
+        /// Pre-colored atlas sprites (TokenSpriteSet) render with white tint; legacy grayscale fallbacks tint to TokenColor.
         /// </summary>
-        public void Bind(TileData data, int gridX, int gridY, Sprite tokenSprite, Sprite specialSprite, bool highContrast)
+        public void Bind(TileData data, int gridX, int gridY, Sprite resolvedSprite, bool isPreColored, bool highContrast)
         {
             StopActiveTweens();
 
@@ -75,17 +75,13 @@ namespace Match3PvP.View
             IsSelected = false;
             IsDimmed = false;
 
-            bool useSpecialSprite = data.Special != SpecialType.None && specialSprite != null;
-            Sprite activeSprite = useSpecialSprite ? specialSprite : tokenSprite;
-
-            // Normal sprites are pre-colored (white tint); grayscale special sprites are tinted to match TokenColor.
-            _baseTokenTint = (useSpecialSprite || activeSprite == null)
+            _baseTokenTint = (!isPreColored || resolvedSprite == null)
                 ? TimberCampPalette.GetTokenColor(data.Color)
                 : UnityEngine.Color.white;
 
             if (_tokenRenderer != null)
             {
-                _tokenRenderer.sprite = activeSprite;
+                _tokenRenderer.sprite = resolvedSprite;
                 _tokenRenderer.color = _baseTokenTint;
                 _tokenRenderer.sortingOrder = BaseSortingOrder;
             }
@@ -97,6 +93,7 @@ namespace Match3PvP.View
             }
 
             SetHighContrast(highContrast);
+            transform.localRotation = Quaternion.identity;
             transform.localScale = _baseScale;
             gameObject.SetActive(true);
         }

@@ -20,6 +20,7 @@ namespace Match3PvP.View
         [Header("References")]
         [SerializeField] private Camera _targetCamera;
         [SerializeField] private BoardView _boardView;
+        [SerializeField] private GeometricBackgroundView _geometricBackground;
         [SerializeField] private Sprite _solidSquareSprite;
 
         [Header("Mobile Portrait Container")]
@@ -57,6 +58,15 @@ namespace Match3PvP.View
                 _boardView = GetComponent<BoardView>();
             }
 
+            if (_geometricBackground == null)
+            {
+                _geometricBackground = GetComponent<GeometricBackgroundView>();
+                if (_geometricBackground == null)
+                {
+                    _geometricBackground = FindAnyObjectByType<GeometricBackgroundView>();
+                }
+            }
+
             BuildContainerVisuals();
             ApplyLayout(force: true);
         }
@@ -81,8 +91,18 @@ namespace Match3PvP.View
             _containerRoot.localPosition = Vector3.zero;
 
             _screenBg = CreateQuad("MobileSlateBackdrop", TimberCampPalette.SlateBackdrop, ScreenBgSortingOrder);
-            _topHudBand = CreateQuad("TopHudBandPreview", SafeZoneBandColor, ZoneShadeSortingOrder);
-            _bottomTrayBand = CreateQuad("BottomTrayBandPreview", SafeZoneBandColor, ZoneShadeSortingOrder);
+            // When GeometricBackgroundView is active behind the board, hide the flat slate quad so
+            // the procedural vignette + geometric pattern shines through cleanly.
+            if (_geometricBackground != null)
+            {
+                _screenBg.gameObject.SetActive(false);
+            }
+
+            Color bandTint = _geometricBackground != null
+                ? new Color32(0x10, 0x15, 0x18, 0x55)
+                : SafeZoneBandColor;
+            _topHudBand = CreateQuad("TopHudBandPreview", bandTint, ZoneShadeSortingOrder);
+            _bottomTrayBand = CreateQuad("BottomTrayBandPreview", bandTint, ZoneShadeSortingOrder);
 
             _borderTop = CreateQuad("BorderTop", ScreenBorderColor, BorderSortingOrder);
             _borderBottom = CreateQuad("BorderBottom", ScreenBorderColor, BorderSortingOrder);

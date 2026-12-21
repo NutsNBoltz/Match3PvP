@@ -28,7 +28,7 @@ namespace Match3PvP.View
                 case TokenColor.Green:  return new Color32(0x4E, 0xA8, 0x64, 0xFF);
                 case TokenColor.Yellow: return new Color32(0xF2, 0xB8, 0x4B, 0xFF);
                 case TokenColor.Purple: return new Color32(0x9B, 0x6B, 0xD1, 0xFF);
-                case TokenColor.Orange: return new Color32(0xE6, 0x7E, 0x3A, 0xFF);
+                case TokenColor.Orange: return new Color32(0xF2, 0x74, 0x1F, 0xFF); // Matches Atlas Col 5 Orange token
                 default:                return Color.white;
             }
         }

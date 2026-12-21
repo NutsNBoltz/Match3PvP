@@ -33,6 +33,7 @@ namespace Match3PvP.UI
 
         [Header("References")]
         [SerializeField] private BoardView _boardView;
+        [SerializeField] private GeometricBackgroundView _geometricBackground;
         [SerializeField] private Sprite _cardSprite;
         [SerializeField] private Sprite _silhouetteSprite;
         [SerializeField] private Sprite _pipSprite;
@@ -107,6 +108,11 @@ namespace Match3PvP.UI
             if (_boardView == null)
             {
                 _boardView = FindAnyObjectByType<BoardView>();
+            }
+
+            if (_geometricBackground == null)
+            {
+                _geometricBackground = FindAnyObjectByType<GeometricBackgroundView>();
             }
 
             BuildHudCanvas();
@@ -597,6 +603,7 @@ namespace Match3PvP.UI
             }
 
             _winnerOverlayRoot.SetActive(true);
+            _geometricBackground?.SetDimmed(true);
 
             if (_endScreenSequence.isAlive) _endScreenSequence.Stop();
 
@@ -637,6 +644,8 @@ namespace Match3PvP.UI
             {
                 _winnerOverlayRoot.SetActive(false);
             }
+
+            _geometricBackground?.SetDimmed(false);
         }
 
         private void HandlePlayAgainClicked()

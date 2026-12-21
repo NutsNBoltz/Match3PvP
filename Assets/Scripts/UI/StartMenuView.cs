@@ -51,6 +51,7 @@ namespace Match3PvP.UI
         [Header("References")]
         [SerializeField] private BoardView _boardView;
         [SerializeField] private BotController _botController;
+        [SerializeField] private Sprite _homeBackgroundSprite;
         [SerializeField] private Sprite _cardSprite;
         [SerializeField] private Sprite _silhouetteSprite;
         [SerializeField] private Sprite _pipSprite;
@@ -408,9 +409,30 @@ namespace Match3PvP.UI
             _safePortraitRoot = safeGo.AddComponent<RectTransform>();
             _menuCanvasGroup = safeGo.AddComponent<CanvasGroup>();
 
-            // Solid low-glare slate backdrop clamped to portrait viewport
+            // Stone tile portrait backdrop behind BOTH the Homepage and Matchmaking Roller screen
             var bgImg = safeGo.AddComponent<Image>();
-            bgImg.color = HomeBgColor;
+            if (_homeBackgroundSprite != null)
+            {
+                bgImg.sprite = _homeBackgroundSprite;
+                bgImg.color = Color.white;
+                bgImg.preserveAspect = false;
+            }
+            else
+            {
+                bgImg.color = HomeBgColor;
+            }
+
+            // Subtle dark glaze so light-colored headlines, timers, and VS text stay crisp over stone tiles
+            var glazeGo = new GameObject("BackgroundReadabilityGlaze");
+            glazeGo.transform.SetParent(_safePortraitRoot, false);
+            var glazeRect = glazeGo.AddComponent<RectTransform>();
+            glazeRect.anchorMin = Vector2.zero;
+            glazeRect.anchorMax = Vector2.one;
+            glazeRect.offsetMin = Vector2.zero;
+            glazeRect.offsetMax = Vector2.zero;
+            var glazeImg = glazeGo.AddComponent<Image>();
+            glazeImg.color = new Color32(0x14, 0x1A, 0x1E, 0x42);
+            glazeImg.raycastTarget = false;
 
             // Homepage container
             _homePanelRoot = new GameObject("HomePanel");

@@ -15,8 +15,8 @@ namespace Match3PvP.View
         private const int CellSortingOrder = 2;
         private const float CellSize = 1.0f;
         private const float CellVisualFill = 0.94f;
-        // Token PNGs have ~13.6% outer padding built in; at 0.98x cell size, each token fills ~75% of its 0.94 walnut cell (~12% clean margin all around).
-        private const float TokenScaleFactor = 0.98f;
+        // Scaled to 0.84x cell size so the glossy 256x256 tokens sit with crisp walnut breathing room inside every cell.
+        private const float TokenScaleFactor = 0.84f;
         // Inner walnut well of slim BoardFrame_TimberCamp.png occupies 952 / 1024 of the sprite width.
         private const float FrameInnerWellRatio = 952f / 1024f;
         private const float FrameInnerGutter = 0.16f;
@@ -28,11 +28,9 @@ namespace Match3PvP.View
         [SerializeField] private bool _showTokens = true;
         [SerializeField] private bool _highContrastTokens = false;
 
-        [Header("Timber Camp Sprites")]
-        [Tooltip("Indexed by TokenColor: 0=Blue, 1=Red, 2=Green, 3=Yellow, 4=Purple, 5=Orange.")]
-        [SerializeField] private Sprite[] _tokenSprites = new Sprite[BoardConstants.ColorCount];
-        [Tooltip("Indexed by SpecialType: 1=LineHorizontal, 2=LineVertical, 3=Bomb, 4=Bolt.")]
-        [SerializeField] private Sprite[] _specialBadgeSprites = new Sprite[5];
+        [Header("Token Sprites")]
+        [Tooltip("30-sprite pre-colored atlas lookup (6 colors x 5 piece types) from Assets/Art/Tokens/Sliced/.")]
+        [SerializeField] private TokenSpriteSet _tokenSpriteSet;
         [SerializeField] private Sprite _cellSprite;
         [SerializeField] private Sprite _boardFrameSprite;
         [SerializeField] private Sprite _tileHighlightSprite;
@@ -465,12 +463,13 @@ namespace Match3PvP.View
                 : CreateTileViewInstance(_activeTilesById.Count);
 
             tileView.transform.localPosition = GridToLocalPosition(x, y);
+            Sprite resolvedForged = ResolveTileSprite(color, special, out bool forgedPreColored);
             tileView.Bind(
                 new TileData(tileId, color, special),
                 x,
                 y,
-                GetTokenSprite(color),
-                GetSpecialBadgeSprite(special),
+                resolvedForged,
+                forgedPreColored,
                 _highContrastTokens);
 
             _activeTilesById[tileId] = tileView;
@@ -503,12 +502,13 @@ namespace Match3PvP.View
                     : CreateTileViewInstance(_activeTilesById.Count);
 
                 tileView.transform.localPosition = GridToLocalPosition(fromX, fromY);
+                Sprite resolvedDrop = ResolveTileSprite(color, special, out bool dropPreColored);
                 tileView.Bind(
                     new TileData(tileId, color, special),
                     toX,
                     toY,
-                    GetTokenSprite(color),
-                    GetSpecialBadgeSprite(special),
+                    resolvedDrop,
+                    dropPreColored,
                     _highContrastTokens);
                 _activeTilesById[tileId] = tileView;
             }
@@ -804,7 +804,7 @@ namespace Match3PvP.View
         {
             for (int i = 0; i < BoardConstants.ColorCount; i++)
             {
-                Sprite referenceSprite = GetTokenSprite((TokenColor)i);
+                Sprite referenceSprite = ResolveTileSprite((TokenColor)i, SpecialType.None, out _);
                 if (referenceSprite != null && referenceSprite.bounds.size.x > 0.001f)
                 {
                     float scale = (CellSize * TokenScaleFactor) / referenceSprite.bounds.size.x;
@@ -822,17 +822,18 @@ namespace Match3PvP.View
                 : CreateTileViewInstance(_activeTilesById.Count);
 
             tileView.transform.localPosition = GridToLocalPosition(x, y);
-            tileView.Bind(data, x, y, GetTokenSprite(data.Color), GetSpecialBadgeSprite(data.Special), _highContrastTokens);
+            Sprite resolved = ResolveTileSprite(data.Color, data.Special, out bool isPreColored);
+            tileView.Bind(data, x, y, resolved, isPreColored, _highContrastTokens);
             _activeTilesById[data.TileId] = tileView;
             _gridViews[x, y] = tileView;
         }
 
-        private Sprite GetSpecialBadgeSprite(SpecialType special)
+        private Sprite ResolveTileSprite(TokenColor color, SpecialType special, out bool isPreColored)
         {
-            int idx = (int)special;
-            if (idx > 0 && _specialBadgeSprites != null && idx < _specialBadgeSprites.Length)
+            isPreColored = true;
+            if (_tokenSpriteSet != null)
             {
-                return _specialBadgeSprites[idx];
+                return _tokenSpriteSet.GetSprite(color, special);
             }
 
             return null;
@@ -849,17 +850,6 @@ namespace Match3PvP.View
 
             _activeTilesById.Clear();
             System.Array.Clear(_gridViews, 0, _gridViews.Length);
-        }
-
-        private Sprite GetTokenSprite(TokenColor color)
-        {
-            int idx = (int)color;
-            if (_tokenSprites != null && idx >= 0 && idx < _tokenSprites.Length)
-            {
-                return _tokenSprites[idx];
-            }
-
-            return null;
         }
     }
 }

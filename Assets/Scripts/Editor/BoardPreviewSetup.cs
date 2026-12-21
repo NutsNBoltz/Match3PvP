@@ -13,25 +13,6 @@ namespace Match3PvP.Editor
     /// </summary>
     public static class BoardPreviewSetup
     {
-        private static readonly string[] TokenAssetPaths =
-        {
-            "Assets/Art/Tokens/Token_Blue_Circle.png",
-            "Assets/Art/Tokens/Token_Red_Square.png",
-            "Assets/Art/Tokens/Token_Green_Triangle.png",
-            "Assets/Art/Tokens/Token_Yellow_Hexagon.png",
-            "Assets/Art/Tokens/Token_Purple_Diamond.png",
-            "Assets/Art/Tokens/Token_Orange_Plus.png"
-        };
-
-        private static readonly string[] SpecialBadgeAssetPaths =
-        {
-            null, // SpecialType.None
-            "Assets/Art/Tokens/Special_LineHorizontal.png",
-            "Assets/Art/Tokens/Special_LineVertical.png",
-            "Assets/Art/Tokens/Special_Bomb.png",
-            "Assets/Art/Tokens/Special_Bolt.png"
-        };
-
         private const string CellAssetPath = "Assets/Art/Arenas/TimberCamp/BoardCell_Square.png";
         private const string FrameAssetPath = "Assets/Art/Arenas/TimberCamp/BoardFrame_TimberCamp.png";
         private const string HighlightAssetPath = "Assets/Art/Arenas/TimberCamp/TileHighlight_Ring.png";
@@ -48,6 +29,7 @@ namespace Match3PvP.Editor
         private const string BoosterCrossCutRedPath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_CrossCut.png";
         private const string BoosterLineHPath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_LineH.png";
         private const string BoosterLineVPath = "Assets/Art/Arenas/TimberCamp/BoosterDiagram_LineV.png";
+        private const string HomeStoneBgAssetPath = "Assets/Art/Arenas/TimberCamp/HomeStoneTiles_Bg.png";
 
         private const string SfxSwapPath = "Assets/Audio/sfx_swap.wav";
         private const string SfxInvalidSwapPath = "Assets/Audio/sfx_swap_invalid.wav";
@@ -72,32 +54,10 @@ namespace Match3PvP.Editor
             boardGo.transform.position = Vector3.zero;
 
             var serialized = new SerializedObject(boardView);
-            SerializedProperty tokenSpritesProp = serialized.FindProperty("_tokenSprites");
-            tokenSpritesProp.arraySize = BoardConstants.ColorCount;
 
-            for (int i = 0; i < BoardConstants.ColorCount; i++)
-            {
-                EnsureSpriteImport(TokenAssetPaths[i], pixelsPerUnit: 256f);
-                Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(TokenAssetPaths[i]);
-                if (sprite == null)
-                {
-                    Debug.LogError($"[Match3PvP] Failed to load token sprite at {TokenAssetPaths[i]}");
-                }
-                tokenSpritesProp.GetArrayElementAtIndex(i).objectReferenceValue = sprite;
-            }
-
-            SerializedProperty specialBadgesProp = serialized.FindProperty("_specialBadgeSprites");
-            specialBadgesProp.arraySize = SpecialBadgeAssetPaths.Length;
-            for (int i = 1; i < SpecialBadgeAssetPaths.Length; i++)
-            {
-                EnsureSpriteImport(SpecialBadgeAssetPaths[i], pixelsPerUnit: 256f);
-                Sprite badgeSprite = AssetDatabase.LoadAssetAtPath<Sprite>(SpecialBadgeAssetPaths[i]);
-                if (badgeSprite == null)
-                {
-                    Debug.LogError($"[Match3PvP] Failed to load special badge sprite at {SpecialBadgeAssetPaths[i]}");
-                }
-                specialBadgesProp.GetArrayElementAtIndex(i).objectReferenceValue = badgeSprite;
-            }
+            // Bind all 30 pre-sliced 256x256 PNGs in Assets/Art/Tokens/Sliced/ into TokenSpriteSet_Default.asset
+            TokenSpriteSet spriteSet = BuildTokenSpriteSetFromSlicedPngs();
+            serialized.FindProperty("_tokenSpriteSet").objectReferenceValue = spriteSet;
 
             EnsureSpriteImport(CellAssetPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(FrameAssetPath, pixelsPerUnit: 512f);
@@ -115,6 +75,7 @@ namespace Match3PvP.Editor
             EnsureSpriteImport(BoosterCrossCutRedPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(BoosterLineHPath, pixelsPerUnit: 128f);
             EnsureSpriteImport(BoosterLineVPath, pixelsPerUnit: 128f);
+            EnsureSpriteImport(HomeStoneBgAssetPath, pixelsPerUnit: 128f);
 
             serialized.FindProperty("_cellSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(CellAssetPath);
@@ -138,6 +99,17 @@ namespace Match3PvP.Editor
             serialized.ApplyModifiedProperties();
             EditorUtility.SetDirty(boardView);
 
+            GeometricBackgroundView geometricBg = boardGo.GetComponent<GeometricBackgroundView>();
+            if (geometricBg == null)
+            {
+                geometricBg = boardGo.AddComponent<GeometricBackgroundView>();
+            }
+
+            var bgSerialized = new SerializedObject(geometricBg);
+            bgSerialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
+            bgSerialized.ApplyModifiedProperties();
+            EditorUtility.SetDirty(geometricBg);
+
             MobileViewportFrame mobileFrame = boardGo.GetComponent<MobileViewportFrame>();
             if (mobileFrame == null)
             {
@@ -147,6 +119,7 @@ namespace Match3PvP.Editor
             var frameSerialized = new SerializedObject(mobileFrame);
             frameSerialized.FindProperty("_targetCamera").objectReferenceValue = Camera.main;
             frameSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            frameSerialized.FindProperty("_geometricBackground").objectReferenceValue = geometricBg;
             frameSerialized.FindProperty("_solidSquareSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(SolidSquareAssetPath);
             frameSerialized.FindProperty("_sideMarginUnits").floatValue = 0.26f;
@@ -194,6 +167,7 @@ namespace Match3PvP.Editor
 
             var hudSerialized = new SerializedObject(hudView);
             hudSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
+            hudSerialized.FindProperty("_geometricBackground").objectReferenceValue = geometricBg;
             hudSerialized.FindProperty("_cardSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
             hudSerialized.FindProperty("_silhouetteSprite").objectReferenceValue =
@@ -247,9 +221,18 @@ namespace Match3PvP.Editor
                 startMenu = boardGo.AddComponent<StartMenuView>();
             }
 
+            Sprite homeBgSprite = AssetDatabase.LoadAssetAtPath<Sprite>(HomeStoneBgAssetPath);
+            if (homeBgSprite == null)
+            {
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                EnsureSpriteImport(HomeStoneBgAssetPath, pixelsPerUnit: 128f);
+                homeBgSprite = AssetDatabase.LoadAssetAtPath<Sprite>(HomeStoneBgAssetPath);
+            }
+
             var menuSerialized = new SerializedObject(startMenu);
             menuSerialized.FindProperty("_boardView").objectReferenceValue = boardView;
             menuSerialized.FindProperty("_botController").objectReferenceValue = botController;
+            menuSerialized.FindProperty("_homeBackgroundSprite").objectReferenceValue = homeBgSprite;
             menuSerialized.FindProperty("_cardSprite").objectReferenceValue =
                 AssetDatabase.LoadAssetAtPath<Sprite>(HudCardAssetPath);
             menuSerialized.FindProperty("_silhouetteSprite").objectReferenceValue =
@@ -284,6 +267,71 @@ namespace Match3PvP.Editor
             Selection.activeGameObject = boardGo;
 
             Debug.Log("[Match3PvP] Timber Camp 8x8 BoardRoot + MobileViewportFrame + AnimationQueue + InputHandler + MatchHudView + AudioView wired cleanly. Press Play!");
+        }
+
+        private static TokenSpriteSet BuildTokenSpriteSetFromSlicedPngs()
+        {
+            const string slicedFolder = "Assets/Art/Tokens/Sliced";
+            const string spriteSetAssetPath = "Assets/Art/Tokens/TokenSpriteSet_Default.asset";
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            TokenSpriteSet spriteSet = AssetDatabase.LoadAssetAtPath<TokenSpriteSet>(spriteSetAssetPath);
+            if (spriteSet == null)
+            {
+                spriteSet = ScriptableObject.CreateInstance<TokenSpriteSet>();
+                AssetDatabase.CreateAsset(spriteSet, spriteSetAssetPath);
+            }
+
+            string[] colorNames = { "Crimson", "Blue", "Green", "Gold", "Violet", "Orange" };
+            TokenColor[] coreColors =
+            {
+                TokenColor.Red,
+                TokenColor.Blue,
+                TokenColor.Green,
+                TokenColor.Yellow,
+                TokenColor.Purple,
+                TokenColor.Orange
+            };
+
+            string[] typeNames = { "Base", "Bomb", "RayV", "RayH", "Compass" };
+            SpecialType[] coreSpecials =
+            {
+                SpecialType.None,
+                SpecialType.Bomb,
+                SpecialType.LineVertical,
+                SpecialType.LineHorizontal,
+                SpecialType.Bolt
+            };
+
+            for (int r = 0; r < typeNames.Length; r++)
+            {
+                for (int c = 0; c < colorNames.Length; c++)
+                {
+                    string assetPath = $"{slicedFolder}/Token_{colorNames[c]}_{typeNames[r]}.png";
+                    EnsureSpriteImport(assetPath, pixelsPerUnit: 256f);
+
+                    Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+                    if (sprite == null)
+                    {
+                        AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceUpdate);
+                        sprite = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+                    }
+
+                    if (sprite != null)
+                    {
+                        spriteSet.SetSprite(coreColors[c], coreSpecials[r], sprite);
+                    }
+                    else
+                    {
+                        Debug.LogError($"[Match3PvP] Missing sliced token sprite at {assetPath}.");
+                    }
+                }
+            }
+
+            EditorUtility.SetDirty(spriteSet);
+            AssetDatabase.SaveAssets();
+            return spriteSet;
         }
 
         private static void EnsureSpriteImport(string assetPath, float pixelsPerUnit, Vector4 border = default)
@@ -322,6 +370,12 @@ namespace Match3PvP.Editor
             if (importer.mipmapEnabled)
             {
                 importer.mipmapEnabled = false;
+                dirty = true;
+            }
+
+            if (!importer.alphaIsTransparency)
+            {
+                importer.alphaIsTransparency = true;
                 dirty = true;
             }
 

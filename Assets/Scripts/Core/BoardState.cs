@@ -275,6 +275,9 @@ namespace Match3PvP.Core
                 excludedChargeBooster: command.Id);
 
             // Resolve any natural cascades caused by the gravity drop.
+            // Boosters can still forge special pieces in cascades, but:
+            // 1) NO tokens destroyed during the booster or its cascades recharge the booster.
+            // 2) Boosters NEVER grant an extra move (forgedAnySpecial: false in FinalizeMove).
             bool forgedInCascade = false;
             List<MatchGroup> postBoosterMatches = MatchDetector.FindMatchGroups(_grid);
             ResolveCascadeLoop(
@@ -285,9 +288,10 @@ namespace Match3PvP.Core
                 swapX2: -1,
                 swapY2: -1,
                 ref forgedInCascade,
-                events);
+                events,
+                excludedChargeBooster: command.Id);
 
-            FinalizeMove(events, consumeMove: BoosterConfig.FiringBoosterConsumesMove, forgedAnySpecial: forgedInCascade);
+            FinalizeMove(events, consumeMove: BoosterConfig.FiringBoosterConsumesMove, forgedAnySpecial: false);
             return events;
         }
 
@@ -460,7 +464,8 @@ namespace Match3PvP.Core
             int swapX2,
             int swapY2,
             ref bool forgedAnySpecial,
-            List<BoardEvent> events)
+            List<BoardEvent> events,
+            BoosterId excludedChargeBooster = BoosterId.None)
         {
             int cascadeStep = startingCascadeStep;
             while (matchGroups.Count > 0 && cascadeStep < MaxCascadeSteps)
@@ -496,7 +501,7 @@ namespace Match3PvP.Core
                 // Detonate any matched specials + chain reactions (cycle-safe via detonatedMask).
                 ProcessSpecialChainQueue(cascadeStep, clearMask, detonatedMask, chainQueue, events);
 
-                EmitClearAndGravityStep(cascadeStep, clearMask, forgedList, events);
+                EmitClearAndGravityStep(cascadeStep, clearMask, forgedList, events, excludedChargeBooster);
                 matchGroups = MatchDetector.FindMatchGroups(_grid);
             }
         }
@@ -862,9 +867,9 @@ namespace Match3PvP.Core
         /// <summary>
         /// Refill color selector.
         /// PvP Fairness Wall: when IsPvP == true, refills are strictly uniform and un-rigged.
-        /// When IsPvP == false (vs Bot / Solo), gently weights newly falling tiles to favor
-        /// the trailing player (cluster/cascade assist + booster charge color) and slightly
-        /// dampens runaway snowball streaks for the leading player, targeting ~60% close matches.
+        /// When IsPvP == false (vs Bot / Solo), applies only a subtle blowout-prevention nudge
+        /// (~70-75% weaker than early tuning and gated behind a wide +/-28..35 pt deadzone) so
+        /// strong players still decisively beat lower-trophy bots while extreme snowballs stay rare.
         /// Fully deterministic via seeded _rng in canonical (x, y) traversal order.
         /// </summary>
         private TokenColor NextRefillColor(int x, int fillY)
@@ -879,53 +884,52 @@ namespace Match3PvP.Core
             int opponentScore = activePlayer == 0 ? Turn.P2Score : Turn.P1Score;
             int trailingDelta = opponentScore - activeScore;
 
-            // Near-even score: stay completely uniform.
-            if (trailingDelta >= -15 && trailingDelta <= 5)
+            // Wide uniform deadzone: stay 100% uniform unless a large blowout is underway.
+            if (trailingDelta >= -35 && trailingDelta <= 28)
             {
                 return NextUniformColor();
             }
 
             double[] weights = { 1.0, 1.0, 1.0, 1.0, 1.0, 1.0 };
 
-            if (trailingDelta > 5)
+            if (trailingDelta > 28)
             {
-                // Trailing player comeback assist: ramps smoothly from 0 at +5 deficit to 1.0 at +55 deficit.
-                double strength = (trailingDelta - 5.0) / 50.0;
+                // Subtle blowout nudge: ramps slowly from 0 at +28 deficit to 1.0 at +88 deficit.
+                double strength = (trailingDelta - 28.0) / 60.0;
                 if (strength > 1.0) strength = 1.0;
 
-                // 1. Boost colors matching immediate neighbors to foster organic cascades & 4-matches.
+                // 1. Subtle neighbor-color nudge (~74% weaker than previous 1.45 / 1.15 / 1.25 weights).
                 if (fillY > 0 && _grid[x, fillY - 1].TileId != 0)
                 {
                     int belowColor = (int)_grid[x, fillY - 1].Color;
-                    weights[belowColor] += 1.45 * strength;
+                    weights[belowColor] += 0.38 * strength;
 
                     if (fillY > 1
                         && _grid[x, fillY - 2].TileId != 0
                         && (int)_grid[x, fillY - 2].Color == belowColor)
                     {
-                        weights[belowColor] += 1.15 * strength;
+                        weights[belowColor] += 0.28 * strength;
                     }
                 }
 
                 if (x > 0 && _grid[x - 1, fillY].TileId != 0)
                 {
                     int leftColor = (int)_grid[x - 1, fillY].Color;
-                    weights[leftColor] += 1.25 * strength;
+                    weights[leftColor] += 0.32 * strength;
                 }
 
-                // 2. Boost the trailing player's own booster charge color if not yet charged.
+                // 2. Subtle booster-charge color nudge (~72% weaker than previous 0.90 weight).
                 BoosterId equipped = Turn.GetEquippedBooster(activePlayer);
                 if (equipped != BoosterId.None && !Turn.IsBoosterReady(activePlayer, equipped))
                 {
                     int chargeColor = (int)BoosterConfig.GetChargeColorForPlayer(activePlayer);
-                    weights[chargeColor] += 0.90 * strength;
+                    weights[chargeColor] += 0.25 * strength;
                 }
             }
             else
             {
-                // Leading player by >15 pts: gently dampen accidental auto-cascade triple spawns
-                // so runaway blowouts stay rare without breaking normal play.
-                double leadStrength = (-trailingDelta - 15.0) / 55.0;
+                // Leading player by >35 pts: very mild anti-snowball dampener (~69% weaker than previous 0.65).
+                double leadStrength = (-trailingDelta - 35.0) / 65.0;
                 if (leadStrength > 1.0) leadStrength = 1.0;
 
                 if (fillY > 1
@@ -934,7 +938,7 @@ namespace Match3PvP.Core
                     && _grid[x, fillY - 1].Color == _grid[x, fillY - 2].Color)
                 {
                     int streakColor = (int)_grid[x, fillY - 1].Color;
-                    weights[streakColor] = Math.Max(0.25, weights[streakColor] - (0.65 * leadStrength));
+                    weights[streakColor] = Math.Max(0.80, weights[streakColor] - (0.20 * leadStrength));
                 }
 
                 if (x > 1
@@ -943,7 +947,7 @@ namespace Match3PvP.Core
                     && _grid[x - 1, fillY].Color == _grid[x - 2, fillY].Color)
                 {
                     int streakColor = (int)_grid[x - 1, fillY].Color;
-                    weights[streakColor] = Math.Max(0.25, weights[streakColor] - (0.65 * leadStrength));
+                    weights[streakColor] = Math.Max(0.80, weights[streakColor] - (0.20 * leadStrength));
                 }
             }
 

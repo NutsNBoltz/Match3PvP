@@ -85,6 +85,41 @@ namespace Match3PvP.Tests.Core
             Assert.IsFalse(events[0] is InvalidSwapEvent, "Bot must never choose an illegal swap.");
         }
 
+        [Test]
+        public void Bot_HoldsChargedCrossCut_WhenSwapOutscoresOrdinaryBooster()
+        {
+            // Board has a 5-in-a-row Bolt forge available AND no specials on board.
+            // CrossCut at 6/6 should be HELD in favor of the huge 5-match swap!
+            TokenColor[,] layout = BuildNoMatchBackdrop();
+            layout[1, 3] = TokenColor.Red;
+            layout[2, 3] = TokenColor.Red;
+            layout[3, 4] = TokenColor.Red;
+            layout[4, 3] = TokenColor.Red;
+            layout[5, 3] = TokenColor.Red;
+
+            var board = new BoardState(seed: 404, initialColors: layout, isPvP: false, startingPlayerIndex: 1);
+            board.Turn.AddBoosterCharge(playerIndex: 1, BoosterId.CrossCut, BoosterConfig.CrossCutCost);
+
+            var sharpProfile = BotSkillProfile.FromTrophies(2200, adaptiveSkillMatching: false);
+            BotDecision decision = BotEvaluator.ChooseAction(board, 1, sharpProfile, BotTurnContext.Empty, new Random(19));
+
+            Assert.AreEqual(BotActionType.Swap, decision.ActionType, "Bot should hold CrossCut when a 5-match swap is clearly stronger.");
+            Assert.IsTrue(decision.HeldReadyBooster, "HeldReadyBooster flag should be true when deferring a ready booster.");
+        }
+
+        [Test]
+        public void LowTrophyBot_AdaptiveBoostIsTightlyCapped_UnderHeavyDeficit()
+        {
+            var lowBot = BotSkillProfile.FromTrophies(300, adaptiveSkillMatching: true);
+            var masterBot = BotSkillProfile.FromTrophies(2200, adaptiveSkillMatching: true);
+
+            Assert.Less(lowBot.BaseSkill + lowBot.MaxAdaptiveBoost, 0.50f,
+                "A 300-trophy bot must never scale above 0.50 effective skill even if crushed.");
+            Assert.Less(lowBot.ExtraMoveNoticeChance, masterBot.ExtraMoveNoticeChance);
+            Assert.Less(lowBot.CascadeNoticeChance, masterBot.CascadeNoticeChance);
+            Assert.Greater(lowBot.LocalBiasChance, masterBot.LocalBiasChance);
+        }
+
         private static TokenColor[,] BuildNoMatchBackdrop()
         {
             // Repeating 4-color pattern with zero accidental 3-in-a-row matches and no Red/Green interference.

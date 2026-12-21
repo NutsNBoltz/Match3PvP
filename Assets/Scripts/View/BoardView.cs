@@ -72,9 +72,18 @@ namespace Match3PvP.View
         public bool IsMatchActive { get; private set; }
         public BoosterId TargetingBooster { get; private set; } = BoosterId.None;
         public LineDirection TargetingDirection { get; private set; } = LineDirection.Horizontal;
+        public float TurnTimeRemaining { get; private set; } = BoardConstants.TurnDurationSeconds;
+        public int LastMoveCascadeDepth { get; private set; }
+        public bool LastMoveHadSpecialCombo { get; private set; }
+
         public event System.Action<BoardState> OnBoardInitialized;
         public event System.Action OnTargetingStateChanged;
         public event System.Action OnReturnToMenuRequested;
+
+        public void SetTurnTimeRemaining(float seconds)
+        {
+            TurnTimeRemaining = Mathf.Max(0f, seconds);
+        }
 
         private void Awake()
         {
@@ -162,6 +171,9 @@ namespace Match3PvP.View
         public void InitializeFromCore(BoardState boardState)
         {
             _boardState = boardState;
+            LastMoveCascadeDepth = 0;
+            LastMoveHadSpecialCombo = false;
+            TurnTimeRemaining = BoardConstants.TurnDurationSeconds;
             CancelBoosterTargeting();
             StopAllCellFlashes();
             ReleaseAllActiveTiles();
@@ -305,6 +317,7 @@ namespace Match3PvP.View
                 return false;
             }
 
+            RecordMoveComplexity(events);
             _animationQueue.PlayEvents(events);
             return true;
         }
@@ -326,8 +339,35 @@ namespace Match3PvP.View
                 return false;
             }
 
+            RecordMoveComplexity(events);
             _animationQueue.PlayEvents(events);
             return true;
+        }
+
+        private void RecordMoveComplexity(List<BoardEvent> events)
+        {
+            int maxCascade = 0;
+            bool hadSpecialCombo = false;
+            int specialTriggers = 0;
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                if (events[i] is ClearEvent clear && clear.CascadeStep > maxCascade)
+                {
+                    maxCascade = clear.CascadeStep;
+                }
+                else if (events[i] is SpecialCombineEvent)
+                {
+                    hadSpecialCombo = true;
+                }
+                else if (events[i] is SpecialTriggeredEvent)
+                {
+                    specialTriggers++;
+                }
+            }
+
+            LastMoveCascadeDepth = maxCascade;
+            LastMoveHadSpecialCombo = hadSpecialCombo || specialTriggers >= 2;
         }
 
         /// <summary>

@@ -172,6 +172,7 @@ namespace Match3PvP.UI
             }
 
             _turnTimeRemaining = Mathf.Max(0f, _turnTimeRemaining - Time.deltaTime);
+            _boardView.SetTurnTimeRemaining(_turnTimeRemaining);
             UpdateTimerBarVisuals();
 
             if (_turnTimeRemaining <= 0f)
@@ -319,6 +320,7 @@ namespace Match3PvP.UI
             if (playerSwitched || !animate)
             {
                 _turnTimeRemaining = BoardConstants.TurnDurationSeconds;
+                if (_boardView != null) _boardView.SetTurnTimeRemaining(_turnTimeRemaining);
                 UpdateTimerBarVisuals();
             }
 
@@ -1249,9 +1251,11 @@ namespace Match3PvP.UI
             scoreRect.offsetMax = Vector2.zero;
             scoreText = scoreGo.AddComponent<Text>();
             scoreText.font = font;
-            scoreText.fontSize = 68;
+            scoreText.fontSize = 54;
             scoreText.fontStyle = FontStyle.Bold;
             scoreText.alignment = TextAnchor.MiddleCenter;
+            scoreText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            scoreText.verticalOverflow = VerticalWrapMode.Overflow;
             scoreText.color = InkDarkColor;
             scoreText.text = "0";
 

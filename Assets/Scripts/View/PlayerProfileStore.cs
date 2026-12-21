@@ -5,26 +5,13 @@ namespace Match3PvP.View
 {
     /// <summary>
     /// Local persistence adapter for PlayerProfileData using PlayerPrefs JSON (WebGL + Android + Desktop safe).
-    /// Post-MVP Cloud Save can swap behind this seam without touching Core/ or UI/.
+    /// Stateless (no static mutable fields) so Unity 6.7 static lifecycle checks stay clean and Domain-Reload-safe.
     /// </summary>
     public static class PlayerProfileStore
     {
         private const string ProfilePrefsKey = "Match3PvP.PlayerProfile.v1";
 
-        private static PlayerProfileData _cached;
-
-        public static PlayerProfileData Current
-        {
-            get
-            {
-                if (_cached == null)
-                {
-                    _cached = Load();
-                }
-
-                return _cached;
-            }
-        }
+        public static PlayerProfileData Current => Load();
 
         public static PlayerProfileData Load()
         {
@@ -43,8 +30,7 @@ namespace Match3PvP.View
                                 loaded.Trophies = TrophyConfig.MinTrophies;
                             }
 
-                            _cached = loaded;
-                            return _cached;
+                            return loaded;
                         }
                     }
                     catch
@@ -54,33 +40,32 @@ namespace Match3PvP.View
                 }
             }
 
-            _cached = new PlayerProfileData();
-            return _cached;
+            return new PlayerProfileData();
         }
 
-        public static void Save()
+        public static void Save(PlayerProfileData profile)
         {
-            if (_cached == null)
+            if (profile == null)
             {
                 return;
             }
 
-            string json = JsonUtility.ToJson(_cached);
+            string json = JsonUtility.ToJson(profile);
             PlayerPrefs.SetString(ProfilePrefsKey, json);
             PlayerPrefs.Save();
         }
 
         public static TrophyChangeResult RecordMatchOutcome(int winnerPlayerIndex, int humanPlayerIndex = 0)
         {
-            TrophyChangeResult result = PlayerProfileRules.ApplyMatchOutcome(Current, winnerPlayerIndex, humanPlayerIndex);
-            Save();
+            PlayerProfileData profile = Load();
+            TrophyChangeResult result = PlayerProfileRules.ApplyMatchOutcome(profile, winnerPlayerIndex, humanPlayerIndex);
+            Save(profile);
             return result;
         }
 
         public static void ResetProfile()
         {
-            _cached = new PlayerProfileData();
-            Save();
+            Save(new PlayerProfileData());
         }
     }
 }

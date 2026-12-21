@@ -33,6 +33,7 @@ namespace Match3PvP.View
         private readonly List<(int x, int y, TokenColor color)> _activeBoltTriggers = new List<(int x, int y, TokenColor color)>(4);
         private IReadOnlyList<(int x, int y)> _lastClearedCells;
         private bool _extraMoveAnnouncedThisMove;
+        private bool _isBoosterSequence;
         private bool _simultaneousClearNext;
         private float _customSweepStaggerOverride;
         private int _chainTriggerCountThisStep;
@@ -71,6 +72,7 @@ namespace Match3PvP.View
             _pendingEvents = events;
             _eventIndex = 0;
             _extraMoveAnnouncedThisMove = false;
+            _isBoosterSequence = false;
             _simultaneousClearNext = false;
             _customSweepStaggerOverride = 0f;
             _chainTriggerCountThisStep = 0;
@@ -117,6 +119,7 @@ namespace Match3PvP.View
                         break;
 
                     case BoosterFiredEvent boosterFired:
+                        _isBoosterSequence = true;
                         PlayBoosterFired(boosterFired);
                         break;
 
@@ -503,7 +506,8 @@ namespace Match3PvP.View
         {
             _boardView.FlashCellsForSpecialForge(_lastClearedCells, e.Color, e.X, e.Y);
 
-            if (!_extraMoveAnnouncedThisMove)
+            // Boosters may still forge special pieces in cascades, but never grant an extra move.
+            if (!_isBoosterSequence && !_extraMoveAnnouncedThisMove)
             {
                 _extraMoveAnnouncedThisMove = true;
                 _boardView.AudioView?.PlayExtraMove();
